@@ -1,0 +1,988 @@
+"""
+Comprehensive test suite for Module Orchestrator Refactor.
+
+Tests ALL items from the testing checklist:
+✓ Single block generation works end-to-end
+✓ All sub-blocks generate in parallel
+✓ Quiz questions align with outline objectives
+✓ Quiz questions cover generated content
+✓ Error handling for failed sub-blocks
+✓ Retry logic still works
+✓ Block 1 priority still maintained
+✓ Remaining blocks generate 2 at a time
+✓ API endpoints return same structure
+✓ Frontend continues to work without changes (structure check)
+✓ Performance improvement verified (timing logs)
+
+Run with: python tests/test_orchestrator_refactor.py
+"""
+
+import asyncio
+import sys
+import os
+from pathlib import Path
+from datetime import datetime
+from unittest.mock import patch, AsyncMock
+
+# Add parent directory to path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from module_orchestrator import orchestrate_module_content
+from content_generation import generate_all_blocks_parallel, generate_block_with_retry
+from models.scoping_models import CourseOutline, LearningBlock
+from models.content_models import BlockContent, SubBlockContent, BlockQuiz
+
+# Create output directory
+OUTPUT_DIR = Path(__file__).parent / "refactor-test-outputs"
+OUTPUT_DIR.mkdir(exist_ok=True)
+
+
+def create_test_outline():
+    """Create a realistic test course outline."""
+    return CourseOutline(
+        title="Python FastAPI Fundamentals",
+        learning_blocks=[
+            LearningBlock(
+                block_number=1,
+                title="Getting Started with FastAPI",
+                preview="Learn the basics of FastAPI including setup, your first endpoint, and understanding request/response models. Build a simple REST API from scratch.",
+                sub_blocks=[
+                    "What is FastAPI?",
+                    "Creating your first endpoint",
+                    "Request and response models"
+                ]
+            ),
+            LearningBlock(
+                block_number=2,
+                title="Path Parameters and Query Strings",
+                preview="Master path parameters and query strings for dynamic routing. Learn validation, type hints, and handling optional parameters in FastAPI.",
+                sub_blocks=[
+                    "Understanding path parameters",
+                    "Working with query strings"
+                ]
+            ),
+            LearningBlock(
+                block_number=3,
+                title="Database Integration",
+                preview="Connect your FastAPI application to a database using SQLAlchemy. Learn CRUD operations, database models, and async database queries.",
+                sub_blocks=[
+                    "Setting up SQLAlchemy",
+                    "Creating database models"
+                ]
+            )
+        ]
+    )
+
+
+class TestResults:
+    """Track test results."""
+    def __init__(self):
+        self.tests = []
+        self.passed = 0
+        self.failed = 0
+
+    def add(self, name, passed, details=""):
+        self.tests.append({"name": name, "passed": passed, "details": details})
+        if passed:
+            self.passed += 1
+        else:
+            self.failed += 1
+
+    def print_summary(self):
+        print("\n" + "=" * 80)
+        print(" " * 30 + "TEST SUMMARY")
+        print("=" * 80)
+        for i, test in enumerate(self.tests, 1):
+            status = "✅ PASS" if test["passed"] else "❌ FAIL"
+            print(f"\n{i}. {status} - {test['name']}")
+            if test["details"]:
+                print(f"   {test['details']}")
+
+        print("\n" + "=" * 80)
+        print(f"Total: {self.passed}/{len(self.tests)} tests passed")
+        if self.failed == 0:
+            print("🎉 ALL TESTS PASSED!")
+        else:
+            print(f"❌ {self.failed} test(s) failed")
+        print("=" * 80)
+
+
+# Global test results tracker
+results = TestResults()
+
+
+async def test_01_single_block_end_to_end():
+    """
+    ✓ Test 1: Single block generation works end-to-end
+
+    Verifies complete flow from orchestrator call to final BlockContent.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 1: Single Block Generation End-to-End")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": ["Build production APIs"],
+            "questions": ["What's your goal?"]
+        }
+
+        print(f"\n📦 Generating block: {block.title}")
+        print(f"   Sub-blocks: {len(block.sub_blocks)}")
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-001"
+        )
+
+        # Verify structure
+        assert isinstance(result, BlockContent), "Result should be BlockContent"
+        assert result.block_number == 1, "Block number should be 1"
+        assert len(result.sub_blocks) == 3, "Should have 3 sub-blocks"
+        assert result.quiz is not None, "Should have quiz"
+        assert result.generation_status == "completed", "Status should be completed"
+
+        print(f"\n✅ Block generated successfully!")
+        print(f"   Sub-blocks: {len(result.sub_blocks)}")
+        print(f"   Quiz questions: {len(result.quiz.questions)}")
+        print(f"   Status: {result.generation_status}")
+
+        results.add("Single block generation end-to-end", True,
+                   f"{len(result.sub_blocks)} sub-blocks, {len(result.quiz.questions)} quiz questions")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+        results.add("Single block generation end-to-end", False, str(e))
+        return None
+
+
+async def test_02_parallel_sub_blocks():
+    """
+    ✓ Test 2: All sub-blocks generate in parallel
+
+    Verifies that generation time is closer to max(sub-blocks) than sum(sub-blocks).
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 2: Parallel Sub-Block Generation")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print(f"\n📦 Testing parallel generation with {len(block.sub_blocks)} sub-blocks")
+        print(f"   Expected parallel: ~25-50s (max of all)")
+        print(f"   Expected sequential: ~75-150s (sum of all)")
+
+        start_time = datetime.now()
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-002"
+        )
+
+        duration = (datetime.now() - start_time).total_seconds()
+
+        print(f"\n⏱️  Generation time: {duration:.1f} seconds")
+
+        # If parallel: should be < 70s for 3 sub-blocks
+        # If sequential: would be > 70s
+        is_parallel = duration < 70
+
+        if is_parallel:
+            print(f"   ✅ PARALLEL confirmed! (Would be ~{duration * len(block.sub_blocks):.0f}s if sequential)")
+        else:
+            print(f"   ⚠️  Seems sequential (Expected parallel: ~{duration / len(block.sub_blocks):.0f}s)")
+
+        results.add("Sub-blocks generate in parallel", is_parallel,
+                   f"{duration:.1f}s for {len(block.sub_blocks)} sub-blocks")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        results.add("Sub-blocks generate in parallel", False, str(e))
+        return None
+
+
+async def test_03_quiz_aligns_with_outline():
+    """
+    ✓ Test 3: Quiz questions align with outline objectives
+
+    Verifies quiz questions reference concepts from block preview.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 3: Quiz Aligns with Outline Objectives")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print(f"\n📝 Block preview: {block.preview[:100]}...")
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-003"
+        )
+
+        # Extract key concepts from preview
+        preview_keywords = ["fastapi", "endpoint", "request", "response", "model", "rest", "api"]
+
+        alignment_count = 0
+        for i, q in enumerate(result.quiz.questions, 1):
+            question_lower = q.question.lower()
+            matching = [kw for kw in preview_keywords if kw in question_lower]
+
+            print(f"\n   Q{i}: {q.question[:80]}...")
+            if matching:
+                print(f"       ✓ References: {', '.join(matching)}")
+                alignment_count += 1
+            else:
+                print(f"       ⚠ No direct outline keyword matches")
+
+        # At least 50% of questions should reference outline concepts
+        alignment_ratio = alignment_count / len(result.quiz.questions)
+        passed = alignment_ratio >= 0.5
+
+        print(f"\n   Alignment: {alignment_count}/{len(result.quiz.questions)} questions ({alignment_ratio*100:.0f}%)")
+
+        if passed:
+            print("   ✅ Quiz aligns with outline objectives!")
+        else:
+            print("   ⚠️ Quiz could better align with outline")
+
+        results.add("Quiz aligns with outline objectives", passed,
+                   f"{alignment_count}/{len(result.quiz.questions)} questions aligned")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        results.add("Quiz aligns with outline objectives", False, str(e))
+        return None
+
+
+async def test_04_quiz_covers_content():
+    """
+    ✓ Test 4: Quiz questions cover generated content
+
+    Verifies quiz references sub-block titles/content.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 4: Quiz Covers Generated Content")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-004"
+        )
+
+        # Check if quiz references sub-block topics
+        sub_block_keywords = set()
+        for sb in result.sub_blocks:
+            words = sb.title.lower().split()
+            sub_block_keywords.update(words)
+
+        coverage_count = 0
+        for i, q in enumerate(result.quiz.questions, 1):
+            question_lower = q.question.lower()
+            matching = [kw for kw in sub_block_keywords if kw in question_lower and len(kw) > 3]
+
+            print(f"\n   Q{i}: {q.question[:80]}...")
+            if matching:
+                print(f"       ✓ References sub-blocks: {', '.join(matching[:3])}")
+                coverage_count += 1
+
+        coverage_ratio = coverage_count / len(result.quiz.questions)
+        passed = coverage_ratio >= 0.5
+
+        print(f"\n   Coverage: {coverage_count}/{len(result.quiz.questions)} questions ({coverage_ratio*100:.0f}%)")
+
+        if passed:
+            print("   ✅ Quiz covers generated content!")
+        else:
+            print("   ⚠️ Quiz could better cover sub-block content")
+
+        results.add("Quiz covers generated content", passed,
+                   f"{coverage_count}/{len(result.quiz.questions)} questions cover content")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        results.add("Quiz covers generated content", False, str(e))
+        return None
+
+
+async def test_05_error_handling():
+    """
+    ✓ Test 5: Error handling for failed sub-blocks
+
+    Simulates sub-block failure and verifies error propagation.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 5: Error Handling for Failed Sub-Blocks")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n🔨 Simulating sub-block failure...")
+
+        # Mock generate_sub_block_with_agent to fail
+        from sub_block_agent import generate_sub_block_with_agent as original_func
+
+        async def failing_sub_block(*args, **kwargs):
+            # Fail on second sub-block
+            if "endpoint" in kwargs.get("sub_block_title", "").lower():
+                raise Exception("Simulated sub-block generation failure")
+            return await original_func(*args, **kwargs)
+
+        with patch('module_orchestrator.generate_sub_block_with_agent', side_effect=failing_sub_block):
+            try:
+                result = await orchestrate_module_content(
+                    block_number=block.block_number,
+                    block_title=block.title,
+                    block_preview=block.preview,
+                    sub_block_titles=block.sub_blocks,
+                    course_context=course_context,
+                    course_id="test-005"
+                )
+                # Should not reach here
+                print("   ⚠️ Expected error was not raised!")
+                results.add("Error handling for failed sub-blocks", False,
+                           "Error should have been raised")
+                return None
+            except Exception as e:
+                print(f"   ✅ Error properly propagated: {str(e)[:100]}")
+                results.add("Error handling for failed sub-blocks", True,
+                           "Error correctly propagated")
+                return None
+
+    except Exception as e:
+        print(f"\n❌ Test setup failed: {e}")
+        results.add("Error handling for failed sub-blocks", False, str(e))
+        return None
+
+
+async def test_06_retry_logic():
+    """
+    ✓ Test 6: Retry logic still works
+
+    Verifies generate_block_with_retry retries on failure.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 6: Retry Logic")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n🔨 Testing retry logic with transient failure...")
+
+        attempt_count = [0]
+
+        from module_orchestrator import orchestrate_module_content as original_orchestrate
+
+        async def failing_then_succeeding(*args, **kwargs):
+            attempt_count[0] += 1
+            if attempt_count[0] == 1:
+                raise Exception("Simulated transient failure")
+            return await original_orchestrate(*args, **kwargs)
+
+        # Mock orchestrate to fail first time
+        with patch('content_generation.orchestrate_module_content', side_effect=failing_then_succeeding):
+            result = await generate_block_with_retry(
+                block=block,
+                course_context=course_context,
+                course_id="test-006",
+                max_retries=1
+            )
+
+        print(f"   Attempts: {attempt_count[0]}")
+
+        if attempt_count[0] > 1 and result is not None:
+            print("   ✅ Retry logic worked - succeeded on retry!")
+            results.add("Retry logic works", True, f"Succeeded after {attempt_count[0]} attempts")
+        else:
+            print("   ⚠️ Retry not triggered or failed")
+            results.add("Retry logic works", False, "Retry did not work as expected")
+
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+        results.add("Retry logic works", False, str(e))
+        return None
+
+
+async def test_07_block_1_priority():
+    """
+    ✓ Test 7: Block 1 priority still maintained
+
+    Verifies Block 1 generates first, before other blocks.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 7: Block 1 Priority")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n📊 Testing block generation order...")
+        print("   Expected: Block 1 first, then others")
+
+        generation_order = []
+
+        from module_orchestrator import orchestrate_module_content as original_orchestrate
+
+        async def tracking_orchestrate(*args, **kwargs):
+            block_num = kwargs.get('block_number', args[0] if args else None)
+            generation_order.append(block_num)
+            print(f"   → Starting Block {block_num}")
+            return await original_orchestrate(*args, **kwargs)
+
+        with patch('content_generation.orchestrate_module_content', side_effect=tracking_orchestrate):
+            # Only generate first 2 blocks to save time
+            limited_outline = CourseOutline(
+                title=outline.title,
+                learning_blocks=outline.learning_blocks[:2]
+            )
+
+            result = await generate_all_blocks_parallel(
+                course_id="test-007",
+                outline=limited_outline,
+                course_context=course_context,
+                max_workers=2
+            )
+
+        print(f"\n   Generation order: {generation_order}")
+
+        # Block 1 should be first
+        passed = len(generation_order) > 0 and generation_order[0] == 1
+
+        if passed:
+            print("   ✅ Block 1 generated first (priority maintained)!")
+        else:
+            print("   ❌ Block 1 priority not maintained")
+
+        results.add("Block 1 priority maintained", passed,
+                   f"Order: {generation_order}")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+        results.add("Block 1 priority maintained", False, str(e))
+        return None
+
+
+async def test_08_batches_of_2():
+    """
+    ✓ Test 8: Remaining blocks generate 2 at a time
+
+    Verifies max_workers=2 for remaining blocks.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 8: Remaining Blocks in Batches of 2")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n📊 Testing batch size...")
+        print("   Expected: Block 1 solo, then Blocks 2&3 together")
+
+        concurrent_blocks = []
+        active_blocks = []
+
+        from module_orchestrator import orchestrate_module_content as original_orchestrate
+
+        async def tracking_orchestrate(*args, **kwargs):
+            block_num = kwargs.get('block_number', args[0] if args else None)
+            active_blocks.append(block_num)
+
+            # Record max concurrency
+            if len(active_blocks) > len(concurrent_blocks):
+                concurrent_blocks.clear()
+                concurrent_blocks.extend(active_blocks)
+
+            print(f"   → Block {block_num} started (Active: {active_blocks})")
+
+            result = await original_orchestrate(*args, **kwargs)
+
+            active_blocks.remove(block_num)
+            print(f"   ← Block {block_num} completed")
+
+            return result
+
+        with patch('content_generation.orchestrate_module_content', side_effect=tracking_orchestrate):
+            result = await generate_all_blocks_parallel(
+                course_id="test-008",
+                outline=outline,
+                course_context=course_context,
+                max_workers=2
+            )
+
+        max_concurrent = max(len(concurrent_blocks), len(active_blocks))
+        print(f"\n   Max concurrent blocks: {max_concurrent}")
+        print(f"   Concurrent at peak: {concurrent_blocks}")
+
+        # Should have at most 2 concurrent (after Block 1)
+        passed = max_concurrent <= 2
+
+        if passed:
+            print("   ✅ Batch size of 2 maintained!")
+        else:
+            print(f"   ❌ Exceeded batch size: {max_concurrent} concurrent")
+
+        results.add("Remaining blocks in batches of 2", passed,
+                   f"Max concurrent: {max_concurrent}")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+        results.add("Remaining blocks in batches of 2", False, str(e))
+        return None
+
+
+async def test_09_api_structure():
+    """
+    ✓ Test 9: API endpoints return same structure
+
+    Verifies BlockContent structure matches expectations.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 9: API Structure Compatibility")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n🔍 Verifying BlockContent structure...")
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-009"
+        )
+
+        # Check all required fields
+        checks = [
+            ("block_number", hasattr(result, 'block_number') and isinstance(result.block_number, int)),
+            ("block_title", hasattr(result, 'block_title') and isinstance(result.block_title, str)),
+            ("sub_blocks", hasattr(result, 'sub_blocks') and isinstance(result.sub_blocks, list)),
+            ("quiz", hasattr(result, 'quiz') and result.quiz is not None),
+            ("generation_status", hasattr(result, 'generation_status')),
+            ("error_message", hasattr(result, 'error_message')),
+        ]
+
+        print("\n   Structure checks:")
+        all_passed = True
+        for field, passed in checks:
+            status = "✓" if passed else "✗"
+            print(f"   {status} {field}")
+            all_passed = all_passed and passed
+
+        # Check sub-block structure
+        if result.sub_blocks:
+            sb = result.sub_blocks[0]
+            sb_checks = [
+                ("sub_block_number", hasattr(sb, 'sub_block_number')),
+                ("title", hasattr(sb, 'title')),
+                ("content", hasattr(sb, 'content')),
+            ]
+
+            print("\n   Sub-block structure:")
+            for field, passed in sb_checks:
+                status = "✓" if passed else "✗"
+                print(f"   {status} {field}")
+                all_passed = all_passed and passed
+
+        # Check quiz structure
+        if result.quiz and result.quiz.questions:
+            q = result.quiz.questions[0]
+            q_checks = [
+                ("question", hasattr(q, 'question')),
+                ("options (4)", hasattr(q, 'options') and len(q.options) == 4),
+                ("correct_answer_index", hasattr(q, 'correct_answer_index')),
+                ("explanation", hasattr(q, 'explanation')),
+            ]
+
+            print("\n   Quiz structure:")
+            for field, passed in q_checks:
+                status = "✓" if passed else "✗"
+                print(f"   {status} {field}")
+                all_passed = all_passed and passed
+
+        if all_passed:
+            print("\n   ✅ API structure fully compatible!")
+        else:
+            print("\n   ❌ Structure incompatibilities found")
+
+        results.add("API structure compatible", all_passed,
+                   "All required fields present")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        results.add("API structure compatible", False, str(e))
+        return None
+
+
+async def test_10_frontend_compatibility():
+    """
+    ✓ Test 10: Frontend continues to work without changes
+
+    Verifies data can be serialized for frontend (no breaking changes).
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 10: Frontend Compatibility")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n🌐 Testing frontend data serialization...")
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-010"
+        )
+
+        # Try to serialize to dict (what frontend receives)
+        try:
+            result_dict = result.model_dump()
+            print("   ✓ Serializes to dict")
+        except Exception as e:
+            print(f"   ✗ Serialization failed: {e}")
+            results.add("Frontend compatibility", False, "Serialization failed")
+            return None
+
+        # Check key frontend fields
+        frontend_fields = [
+            "block_number",
+            "block_title",
+            "sub_blocks",
+            "quiz"
+        ]
+
+        print("\n   Frontend-required fields:")
+        all_present = True
+        for field in frontend_fields:
+            present = field in result_dict
+            status = "✓" if present else "✗"
+            print(f"   {status} {field}")
+            all_present = all_present and present
+
+        if all_present:
+            print("\n   ✅ Frontend compatibility maintained!")
+        else:
+            print("\n   ❌ Missing frontend-required fields")
+
+        results.add("Frontend compatibility", all_present,
+                   "All frontend fields present and serializable")
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        results.add("Frontend compatibility", False, str(e))
+        return None
+
+
+async def test_11_performance_improvement():
+    """
+    ✓ Test 11: Performance improvement verified
+
+    Measures actual generation time and compares to expected improvements.
+    """
+    print("\n" + "🧪" * 40)
+    print("TEST 11: Performance Improvement Verification")
+    print("🧪" * 40)
+
+    try:
+        outline = create_test_outline()
+        block = outline.learning_blocks[0]
+
+        course_context = {
+            "topic": "Python FastAPI Fundamentals",
+            "user_level": "intermediate",
+            "intent": "build REST APIs",
+            "is_technical": True,
+            "user_responses": [],
+            "questions": []
+        }
+
+        print("\n⏱️  Timing single block generation...")
+        print(f"   Sub-blocks: {len(block.sub_blocks)}")
+
+        start_time = datetime.now()
+
+        result = await orchestrate_module_content(
+            block_number=block.block_number,
+            block_title=block.title,
+            block_preview=block.preview,
+            sub_block_titles=block.sub_blocks,
+            course_context=course_context,
+            course_id="test-011"
+        )
+
+        duration = (datetime.now() - start_time).total_seconds()
+
+        # Expected times:
+        # OLD (sequential): ~120-160s for 3 sub-blocks
+        # NEW (parallel): ~25-40s for 3 sub-blocks
+
+        old_estimate = 120  # Conservative estimate for old approach
+        improvement = ((old_estimate - duration) / old_estimate) * 100
+
+        print(f"\n   ⏱️  Actual time: {duration:.1f}s")
+        print(f"   📊 Old approach (estimated): ~{old_estimate}s")
+        print(f"   📈 Improvement: ~{improvement:.0f}%")
+
+        # Target was 40-50% improvement, but we expect much better with parallel
+        passed = duration < 70  # Should be much faster than sequential
+
+        if passed:
+            print(f"\n   ✅ Performance improved! ({duration:.1f}s < 70s threshold)")
+        else:
+            print(f"\n   ⚠️  Performance slower than expected")
+
+        results.add("Performance improvement verified", passed,
+                   f"{duration:.1f}s (target: <70s)")
+
+        # Save timing report
+        filename = OUTPUT_DIR / "performance_report.txt"
+        with open(filename, "w") as f:
+            f.write("MODULE ORCHESTRATOR REFACTOR - PERFORMANCE REPORT\n")
+            f.write("=" * 60 + "\n\n")
+            f.write(f"Test Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"Block: {block.title}\n")
+            f.write(f"Sub-blocks: {len(block.sub_blocks)}\n\n")
+            f.write(f"Actual Time:     {duration:.1f}s\n")
+            f.write(f"Old Estimate:    ~{old_estimate}s (sequential)\n")
+            f.write(f"Improvement:     ~{improvement:.0f}%\n\n")
+            f.write("ANALYSIS:\n")
+            f.write("-" * 60 + "\n")
+            if passed:
+                f.write("✅ Performance target met!\n")
+                f.write("   Sub-blocks generated in parallel successfully.\n")
+            else:
+                f.write("⚠️ Performance below target.\n")
+                f.write("   May indicate sequential generation or slow LLM.\n")
+
+        print(f"\n   📁 Report saved to: {filename}")
+
+        return result
+
+    except Exception as e:
+        print(f"\n❌ Test failed: {e}")
+        results.add("Performance improvement verified", False, str(e))
+        return None
+
+
+async def main():
+    """Run all 11 tests from the checklist."""
+    print("\n" + "=" * 80)
+    print(" " * 15 + "MODULE ORCHESTRATOR REFACTOR - COMPREHENSIVE TEST SUITE")
+    print("=" * 80)
+    print("\nThis test suite covers ALL 11 items from the testing checklist:")
+    print("  1. Single block generation end-to-end")
+    print("  2. Sub-blocks generate in parallel")
+    print("  3. Quiz aligns with outline objectives")
+    print("  4. Quiz covers generated content")
+    print("  5. Error handling for failed sub-blocks")
+    print("  6. Retry logic works")
+    print("  7. Block 1 priority maintained")
+    print("  8. Remaining blocks in batches of 2")
+    print("  9. API structure compatible")
+    print(" 10. Frontend compatibility")
+    print(" 11. Performance improvement verified")
+    print(f"\n📁 Outputs will be saved to: {OUTPUT_DIR}")
+    print("=" * 80)
+
+    print("\n\nStarting tests...\n")
+
+    try:
+        # Run all tests
+        await test_01_single_block_end_to_end()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_02_parallel_sub_blocks()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_03_quiz_aligns_with_outline()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_04_quiz_covers_content()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_05_error_handling()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_06_retry_logic()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_07_block_1_priority()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_08_batches_of_2()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_09_api_structure()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_10_frontend_compatibility()
+        print("\n" + "-" * 80 + "\n")
+
+        await test_11_performance_improvement()
+
+        # Print summary
+        results.print_summary()
+
+        if results.failed == 0:
+            print("\n🎉 SUCCESS! All tests passed. Refactor is working correctly!")
+            return 0
+        else:
+            print(f"\n⚠️  {results.failed} test(s) failed. Review failures above.")
+            return 1
+
+    except KeyboardInterrupt:
+        print("\n\n⚠️  Tests interrupted by user")
+        results.print_summary()
+        return 1
+    except Exception as e:
+        print(f"\n\n❌ Test suite failed: {e}")
+        import traceback
+        traceback.print_exc()
+        return 1
+
+
+if __name__ == "__main__":
+    exit_code = asyncio.run(main())
+    sys.exit(exit_code)

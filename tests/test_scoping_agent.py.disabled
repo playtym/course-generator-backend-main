@@ -1,0 +1,268 @@
+"""
+Test file for scoping_agent.py
+
+This test file triggers the scoping agent workflow and outputs all variables.
+User inputs should be provided manually when prompted.
+"""
+
+import sys
+import os
+import json
+
+# Add parent directory to path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from scoping_agent import start_scoping, submit_responses, submit_scope_approval
+
+
+def print_state(state, title="Current State"):
+    """Pretty print the state"""
+    print("\n" + "="*80)
+    print(f" {title}")
+    print("="*80)
+
+    # Print basic info
+    print(f"\nUser Request: {state.get('user_request', 'N/A')}")
+    print(f"Time Constraint: {state.get('time_constraint_minutes', 'N/A')} minutes")
+
+    # Print validation status
+    if state.get('validation_status'):
+        print(f"\nValidation Status: {state['validation_status']}")
+        if state.get('validation_feedback'):
+            print(f"Validation Feedback:\n{state['validation_feedback']}")
+
+    # Print extracted info
+    if state.get('extracted_info'):
+        print("\nExtracted Info:")
+        extracted = state['extracted_info']
+        print(f"  Topic: {extracted.topic}")
+        print(f"  User Level: {extracted.current_user_level or 'Not specified'}")
+        print(f"  Intent: {extracted.intent or 'Not specified'}")
+        print(f"  Is Technical: {extracted.is_technical}")
+
+    # Print agent messages (REASONING)
+    if state.get('agent_messages'):
+        print("\n" + "-"*80)
+        print("AGENT CONVERSATION & REASONING:")
+        print("-"*80)
+        messages = state['agent_messages']
+
+        for i, msg in enumerate(messages):
+            role = msg.get('role', 'unknown')
+            content = msg.get('content', '')
+
+            if role == 'user':
+                # Usually context or tool results
+                if isinstance(content, str):
+                    print(f"\n[Context/User Message {i+1}]")
+                    # Truncate long context
+                    if len(content) > 300:
+                        print(content[:300] + "...(truncated)")
+                    else:
+                        print(content)
+                elif isinstance(content, list):
+                    print(f"\n[Tool Results {i+1}]")
+                    for item in content:
+                        if isinstance(item, dict) and item.get('type') == 'tool_result':
+                            tool_content = item.get('content', '')
+                            if len(str(tool_content)) > 200:
+                                print(f"  {str(tool_content)[:200]}...(truncated)")
+                            else:
+                                print(f"  {tool_content}")
+
+            elif role == 'assistant':
+                print(f"\n[Agent Response {i+1}]")
+                if isinstance(content, list):
+                    for block in content:
+                        if hasattr(block, 'type'):
+                            if block.type == 'text':
+                                print(f"\n  REASONING: {block.text}")
+                            elif block.type == 'tool_use':
+                                print(f"\n  TOOL CALL: {block.name}")
+                                print(f"  INPUT: {json.dumps(block.input, indent=4)}")
+        print("-"*80)
+
+    # Print research notes
+    if state.get('research_notes'):
+        print(f"\nResearch Notes Length: {len(state['research_notes'])} characters")
+        if state['research_notes'].strip():
+            print("Research Notes Preview:")
+            print(state['research_notes'][:500] + "..." if len(state['research_notes']) > 500 else state['research_notes'])
+
+    # Print clarification questions
+    if state.get('clarification_questions'):
+        print("\n📝 Clarification Questions:")
+        questions = state['clarification_questions']
+        for i, q in enumerate(questions.questions, 1):
+            print(f"  {i}. {q}")
+
+    # Print proposed scope
+    if state.get('proposed_scope'):
+        print("\n📋 Proposed Scope:")
+        scope = state['proposed_scope']
+        for i, topic in enumerate(scope.block_topics, 1):
+            print(f"  Block {i}: {topic}")
+        print(f"\nScope Approved: {state.get('scope_approved', False)}")
+
+    # Print user clarifications
+    if state.get('user_clarifications'):
+        print("\nUser Clarifications (Q&A):")
+        for i, clarification in enumerate(state['user_clarifications'], 1):
+            print(f"  {i}. Q: {clarification['question']}")
+            print(f"     A: {clarification['answer']}")
+
+    # Print agent info
+    print(f"\nAgent Iteration Count: {state.get('agent_iteration_count', 0)}")
+    print(f"Negotiation Round: {state.get('negotiation_round', 0)}/3")
+    print(f"Scoping Complete: {state.get('scoping_complete', False)}")
+
+    # Print scoping output if complete
+    if state.get('scoping_output'):
+        print("\n✅ Scoping Output:")
+        output = state['scoping_output']
+        print(f"  Topic: {output.topic}")
+        print(f"  User Level: {output.current_user_level or 'Not specified'}")
+        print(f"  Intent: {output.intent or 'Not specified'}")
+        print(f"  Is Technical: {output.is_technical}")
+        print(f"  Time Constraint: {output.time_constraint_minutes} minutes")
+        print(f"  Max Blocks: {output.max_blocks}")
+        print(f"  Research Summary Length: {len(output.research_summary)} characters")
+        print(f"  User Clarifications: {len(output.user_clarifications)} responses")
+
+    print("\n" + "="*80)
+
+
+def test_scoping_workflow():
+    """
+    Test the complete scoping workflow.
+    User will provide inputs manually when prompted.
+    """
+
+    print("\n" + "#"*80)
+    print("#" + " "*25 + "SCOPING AGENT TEST" + " "*36 + "#")
+    print("#"*80)
+
+    # Get user request from user
+    print("\n\nPlease enter the course request:")
+    user_request = input("> ").strip()
+
+    if not user_request:
+        print("Error: User request cannot be empty")
+        return
+
+    # Get time constraint from user
+    print("\nEnter time constraint in minutes (press Enter to skip):")
+    time_input = input("> ").strip()
+    time_constraint = int(time_input) if time_input else None
+
+    print("\n\nStarting scoping workflow...")
+    print("-"*80)
+
+    # Start the scoping process
+    thread_id, result = start_scoping(user_request, time_constraint)
+
+    print(f"\nThread ID: {thread_id}")
+
+    # Check if validation rejected the request
+    if result.get("status") in ["rejected", "needs_revision"]:
+        print("\n" + "!"*80)
+        print("! VALIDATION FAILED")
+        print("!"*80)
+        print(f"\nStatus: {result['status']}")
+        print(f"\nFeedback:\n{result['feedback']}")
+
+        if result.get('resolutions'):
+            print("\nSuggested Resolutions:")
+            for i, res in enumerate(result['resolutions'], 1):
+                print(f"  {i}. {res}")
+
+        print("\n" + "!"*80)
+        print("\nPlease revise your request and try again.")
+        return
+
+    # Get state from result
+    state = result.get("state")
+
+    # Main workflow loop
+    max_iterations = 10
+    iteration = 0
+
+    while not state.get('scoping_complete') and iteration < max_iterations:
+        iteration += 1
+
+        # Print current state
+        print_state(state, f"State - Iteration {iteration}")
+
+        # Check if clarification questions were asked
+        if state.get('clarification_questions'):
+            print("\n\n📝 The agent has asked clarification questions.")
+            print("Please provide your responses:")
+
+            questions = state['clarification_questions'].questions
+            responses = []
+
+            for i, question in enumerate(questions, 1):
+                print(f"\nQuestion {i}: {question}")
+                answer = input(f"Answer {i}: ").strip()
+                responses.append(answer)
+
+            print("\n\nSubmitting responses and resuming workflow...")
+            print("-"*80)
+
+            # Submit responses and resume
+            state = submit_responses(thread_id, responses)
+            continue
+
+        # Check if scope was proposed
+        if state.get('proposed_scope') and not state.get('scope_approved'):
+            print("\n\n📋 The agent has proposed a scope:")
+            scope = state['proposed_scope']
+
+            print("\nProposed Learning Blocks:")
+            for i, topic in enumerate(scope.block_topics, 1):
+                print(f"  Block {i}: {topic}")
+
+            print("\n\nDo you approve this scope?")
+            print("  1. Approve (proceed to finalization)")
+            print("  2. Request changes (provide feedback)")
+
+            choice = input("\nYour choice (1 or 2): ").strip()
+
+            if choice == "1":
+                print("\n✅ Approving scope...")
+                state = submit_scope_approval(thread_id, approved=True)
+            else:
+                print("\nPlease provide feedback on what you'd like to change:")
+                feedback = input("> ").strip()
+                print(f"\n🔄 Requesting changes: {feedback}")
+                state = submit_scope_approval(thread_id, approved=False, feedback=feedback)
+
+            continue
+
+        # If we reach here and not complete, something went wrong
+        if not state.get('scoping_complete'):
+            print("\n⚠️ Workflow seems stuck. Waiting for next iteration...")
+            break
+
+    # Print final summary
+    if state.get('scoping_complete'):
+        print("\n\n" + "+"*80)
+        print("+" + " "*25 + "SCOPING COMPLETED" + " "*37 + "+")
+        print("+"*80)
+
+        if state.get('scoping_output'):
+            output = state['scoping_output']
+            print("\n\n✅ FINAL SCOPING OUTPUT:")
+            print(output.model_dump_json(indent=2))
+    else:
+        print("\n\n⚠️ Warning: Scoping did not complete")
+        if iteration >= max_iterations:
+            print(f"Reached maximum iterations ({max_iterations})")
+
+    print("\n\n" + "#"*80)
+    print("#" + " "*31 + "TEST COMPLETE" + " "*34 + "#")
+    print("#"*80 + "\n")
+
+
+if __name__ == "__main__":
+    test_scoping_workflow()

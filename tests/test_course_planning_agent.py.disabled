@@ -1,0 +1,178 @@
+"""
+Test script for Course Planning Agent.
+
+Reads scoping outputs from scoping_outputs_course_planning_agent.txt
+and generates course outlines for each.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+# Add backend to path
+backend_dir = Path(__file__).parent.parent
+sys.path.insert(0, str(backend_dir))
+
+from course_planning_agent import generate_course_outline
+from scoping_agent import ScopingOutput, UserClarification
+
+
+def load_scoping_outputs(file_path: str) -> list[dict]:
+    """
+    Load scoping outputs from file.
+    File contains JSON objects separated by newlines.
+    """
+    with open(file_path, 'r') as f:
+        content = f.read()
+
+    # Split by '}\n{' to separate JSON objects
+    json_strings = content.strip().split('}\n{')
+
+    # Add back the braces
+    json_strings = [
+        s if s.startswith('{') else '{' + s
+        for s in json_strings
+    ]
+    json_strings = [
+        s if s.endswith('}') else s + '}'
+        for s in json_strings
+    ]
+
+    # Parse each JSON object
+    scoping_outputs = []
+    for i, json_str in enumerate(json_strings, 1):
+        try:
+            data = json.loads(json_str)
+            scoping_outputs.append(data)
+        except json.JSONDecodeError as e:
+            print(f"Error parsing JSON object {i}: {e}")
+            print(f"Content: {json_str[:200]}...")
+            continue
+
+    return scoping_outputs
+
+
+def dict_to_scoping_output(data: dict) -> ScopingOutput:
+    """Convert dict to ScopingOutput object."""
+
+    # Convert user_clarifications from dicts to UserClarification objects
+    clarifications = []
+    for c in data.get('user_clarifications', []):
+        clarifications.append(UserClarification(
+            question=c['question'],
+            answer=c['answer']
+        ))
+
+    return ScopingOutput(
+        topic=data['topic'],
+        current_user_level=data.get('current_user_level'),
+        intent=data.get('intent'),
+        is_technical=data.get('is_technical', False),
+        time_constraint_minutes=data.get('time_constraint_minutes'),
+        block_topics=data.get('block_topics', []),
+        research_summary=data.get('research_summary', ''),
+        user_clarifications=clarifications
+    )
+
+
+def test_single_scoping_output(scoping_data: dict, index: int):
+    """Test course planning agent with a single scoping output."""
+
+    print("\n" + "="*100)
+    print(f" TEST CASE {index}")
+    print("="*100)
+    print(f"Topic: {scoping_data['topic']}")
+    print(f"Time Constraint: {scoping_data.get('time_constraint_minutes')} minutes")
+    print(f"Block Topics: {len(scoping_data.get('block_topics', []))} blocks")
+    print("="*100)
+
+    try:
+        # Convert to ScopingOutput
+        scoping_output = dict_to_scoping_output(scoping_data)
+
+        # Generate outline
+        outline = generate_course_outline(scoping_output)
+
+        # Print results
+        print("\n" + "-"*100)
+        print(" RESULTS")
+        print("-"*100)
+        print(f"Title: {outline.title}")
+        print(f"Total Blocks: {len(outline.learning_blocks)}")
+        print(f"\nBlock Details:")
+        for i, block in enumerate(outline.learning_blocks, 1):
+            print(f"\n  Block {i}: {block.title}")
+            print(f"  Preview: {block.preview}")
+            print(f"  Sub-blocks ({len(block.sub_blocks)}):")
+            for j, sub_block in enumerate(block.sub_blocks, 1):
+                print(f"    {j}. {sub_block}")
+
+        print("\n" + "-"*100)
+        print(f" ✅ TEST CASE {index} PASSED")
+        print("-"*100)
+
+        return True
+
+    except Exception as e:
+        print("\n" + "-"*100)
+        print(f" ❌ TEST CASE {index} FAILED")
+        print("-"*100)
+        print(f"Error: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+def main():
+    """Run tests on all scoping outputs."""
+
+    # Load test cases
+    test_file = Path(__file__).parent / "scoping_outputs_course_planning_agent.txt"
+
+    if not test_file.exists():
+        print(f"Error: Test file not found at {test_file}")
+        return
+
+    print(f"Loading test cases from: {test_file}")
+    scoping_outputs = load_scoping_outputs(str(test_file))
+
+    print(f"\nFound {len(scoping_outputs)} test cases\n")
+
+    # Run tests
+    results = []
+    for i, scoping_data in enumerate(scoping_outputs, 1):
+        passed = test_single_scoping_output(scoping_data, i)
+        results.append({
+            'index': i,
+            'topic': scoping_data['topic'],
+            'passed': passed
+        })
+
+        # Add separator between tests
+        print("\n" + "="*100 + "\n")
+
+    # Print summary
+    print("\n" + "="*100)
+    print(" TEST SUMMARY")
+    print("="*100)
+    passed_count = sum(1 for r in results if r['passed'])
+    failed_count = len(results) - passed_count
+
+    print(f"\nTotal Tests: {len(results)}")
+    print(f"Passed: {passed_count} ✅")
+    print(f"Failed: {failed_count} ❌")
+
+    if failed_count > 0:
+        print("\nFailed Tests:")
+        for r in results:
+            if not r['passed']:
+                print(f"  - Test {r['index']}: {r['topic']}")
+
+    print("\n" + "="*100)
+
+    # Exit with appropriate code
+    sys.exit(0 if failed_count == 0 else 1)
+
+
+if __name__ == "__main__":
+    main()

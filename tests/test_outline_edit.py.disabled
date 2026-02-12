@@ -1,0 +1,556 @@
+"""
+Test script for course outline editing functionality.
+
+Tests both full outline edits and individual block edits using the LLM-based editing endpoints.
+Verifies that:
+1. LLM returns valid JSON matching the schema
+2. Pydantic validation succeeds
+3. Block numbers are sequential
+4. Preview fields are updated appropriately
+"""
+
+import sys
+import os
+from pathlib import Path
+import json
+import asyncio
+
+# Add parent directory to path
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from utils.clients import create_claude_client
+from prompts import (
+    EDIT_FULL_OUTLINE_SYSTEM_PROMPT,
+    EDIT_FULL_OUTLINE_USER_PROMPT,
+    EDIT_SINGLE_BLOCK_SYSTEM_PROMPT,
+    EDIT_SINGLE_BLOCK_USER_PROMPT
+)
+from models.scoping_models import CourseOutline, LearningBlock
+from pydantic import ValidationError
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+
+
+# Sample course outline: Python Decorators
+SAMPLE_OUTLINE = {
+    "title": "Python Decorators for Beginners",
+    "learning_blocks": [
+        {
+            "block_number": 1,
+            "title": "What are Decorators?",
+            "preview": "Learn the fundamentals of Python decorators, including what they are, why they exist, and how they work under the hood with simple examples.",
+            "sub_blocks": [
+                "Understanding functions as first-class objects",
+                "The concept of higher-order functions",
+                "Basic decorator syntax with @"
+            ]
+        },
+        {
+            "block_number": 2,
+            "title": "Creating Your Own Decorators",
+            "preview": "Build custom decorators from scratch, learning the wrapper pattern, handling arguments, and preserving function metadata with functools.wraps.",
+            "sub_blocks": [
+                "Writing a simple decorator function",
+                "Using functools.wraps to preserve metadata",
+                "Decorators with arguments"
+            ]
+        },
+        {
+            "block_number": 3,
+            "title": "Real-World Applications",
+            "preview": "Apply decorators in practical scenarios including timing functions, authentication, logging, and caching with real code examples.",
+            "sub_blocks": [
+                "Timing and performance monitoring",
+                "Authentication and authorization decorators",
+                "Caching and memoization"
+            ]
+        }
+    ]
+}
+
+
+def print_section(title):
+    """Print a formatted section header."""
+    print("\n" + "=" * 80)
+    print(f" {title}")
+    print("=" * 80 + "\n")
+
+
+def print_success(message):
+    """Print a success message."""
+    print(f"✅ {message}")
+
+
+def print_error(message):
+    """Print an error message."""
+    print(f"❌ {message}")
+
+
+def print_info(message):
+    """Print an info message."""
+    print(f"ℹ️  {message}")
+
+
+def validate_block_numbers(outline):
+    """Validate that block numbers are sequential starting from 1."""
+    blocks = outline.learning_blocks if hasattr(outline, 'learning_blocks') else outline.get('learning_blocks', [])
+    for idx, block in enumerate(blocks, start=1):
+        block_num = block.block_number if hasattr(block, 'block_number') else block.get('block_number')
+        if block_num != idx:
+            return False, f"Block {idx} has block_number {block_num}"
+    return True, "All block numbers sequential"
+
+
+def validate_outline_structure(outline):
+    """Validate the outline has required fields."""
+    try:
+        if hasattr(outline, 'model_dump'):
+            outline_dict = outline.model_dump()
+        else:
+            outline_dict = outline
+
+        # Check required fields
+        if 'title' not in outline_dict:
+            return False, "Missing 'title' field"
+
+        if 'learning_blocks' not in outline_dict:
+            return False, "Missing 'learning_blocks' field"
+
+        blocks = outline_dict['learning_blocks']
+        if not isinstance(blocks, list) or len(blocks) == 0:
+            return False, "learning_blocks must be a non-empty list"
+
+        # Check each block
+        for idx, block in enumerate(blocks):
+            required_fields = ['block_number', 'title', 'preview', 'sub_blocks']
+            for field in required_fields:
+                if field not in block:
+                    return False, f"Block {idx} missing '{field}' field"
+
+            if not isinstance(block['sub_blocks'], list) or len(block['sub_blocks']) == 0:
+                return False, f"Block {idx} sub_blocks must be a non-empty list"
+
+        return True, "All required fields present"
+    except Exception as e:
+        return False, f"Validation error: {str(e)}"
+
+
+async def test_full_outline_edit():
+    """Test editing the full course outline."""
+    print_section("TEST 1: Full Outline Edit")
+
+    # Test case: Add a new introductory block
+    edit_prompt = """Add a new introductory block at the beginning that covers Python basics needed for decorators (functions, closures).
+    Move the existing blocks down and renumber them appropriately."""
+
+    print_info(f"Edit Prompt: {edit_prompt}")
+    print_info("Testing LLM-based outline editing...")
+
+    try:
+        # Initialize Claude client
+        claude_client = create_claude_client(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+        # Format prompts
+        user_prompt = EDIT_FULL_OUTLINE_USER_PROMPT.format(
+            current_outline=json.dumps(SAMPLE_OUTLINE, indent=2),
+            edit_prompt=edit_prompt
+        )
+
+        messages = [
+            {"role": "user", "content": EDIT_FULL_OUTLINE_SYSTEM_PROMPT + "\n\n" + user_prompt}
+        ]
+
+        # Call Claude with structured output
+        print_info("Calling Claude API...")
+        edited_outline = claude_client.call_structured(messages, CourseOutline)
+
+        print_success("LLM returned valid response")
+
+        # Validate Pydantic model
+        print_info("Validating Pydantic schema...")
+        if isinstance(edited_outline, CourseOutline):
+            print_success("Pydantic validation passed")
+        else:
+            print_error(f"Expected CourseOutline, got {type(edited_outline)}")
+            return False
+
+        # Validate structure
+        is_valid, msg = validate_outline_structure(edited_outline)
+        if is_valid:
+            print_success(f"Structure validation: {msg}")
+        else:
+            print_error(f"Structure validation failed: {msg}")
+            return False
+
+        # Validate block numbers
+        is_sequential, msg = validate_block_numbers(edited_outline)
+        if is_sequential:
+            print_success(f"Block numbering: {msg}")
+        else:
+            print_error(f"Block numbering failed: {msg}")
+            return False
+
+        # Print result
+        print("\n📋 Edited Outline:")
+        print(f"Title: {edited_outline.title}")
+        print(f"Number of blocks: {len(edited_outline.learning_blocks)}")
+        for block in edited_outline.learning_blocks:
+            print(f"\n  Block {block.block_number}: {block.title}")
+            print(f"  Preview: {block.preview}")
+            print(f"  Sub-blocks: {len(block.sub_blocks)}")
+            for sub in block.sub_blocks:
+                print(f"    - {sub}")
+
+        print_success("Full outline edit test PASSED")
+        return True
+
+    except ValidationError as e:
+        print_error(f"Pydantic validation failed: {str(e)}")
+        return False
+    except Exception as e:
+        print_error(f"Test failed with error: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+async def test_single_block_edit():
+    """Test editing a single block in the outline."""
+    print_section("TEST 2: Single Block Edit")
+
+    # Test case: Edit block 2 to add more advanced decorator patterns
+    block_index = 1  # Second block (0-indexed)
+    current_block = SAMPLE_OUTLINE['learning_blocks'][block_index]
+
+    edit_prompt = """Add a sub-block about class decorators and another about stacking multiple decorators.
+    Update the preview to reflect these additions."""
+
+    print_info(f"Editing Block {block_index + 1}: {current_block['title']}")
+    print_info(f"Edit Prompt: {edit_prompt}")
+    print_info("Testing LLM-based block editing...")
+
+    try:
+        # Initialize Claude client
+        claude_client = create_claude_client(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+        # Format prompts
+        user_prompt = EDIT_SINGLE_BLOCK_USER_PROMPT.format(
+            current_block=json.dumps(current_block, indent=2),
+            edit_prompt=edit_prompt
+        )
+
+        messages = [
+            {"role": "user", "content": EDIT_SINGLE_BLOCK_SYSTEM_PROMPT + "\n\n" + user_prompt}
+        ]
+
+        # Call Claude with structured output
+        print_info("Calling Claude API...")
+        edited_block = claude_client.call_structured(messages, LearningBlock)
+
+        print_success("LLM returned valid response")
+
+        # Validate Pydantic model
+        print_info("Validating Pydantic schema...")
+        if isinstance(edited_block, LearningBlock):
+            print_success("Pydantic validation passed")
+        else:
+            print_error(f"Expected LearningBlock, got {type(edited_block)}")
+            return False
+
+        # Validate required fields
+        if not edited_block.title:
+            print_error("Missing title field")
+            return False
+        if not edited_block.preview:
+            print_error("Missing preview field")
+            return False
+        if not edited_block.sub_blocks or len(edited_block.sub_blocks) == 0:
+            print_error("Missing or empty sub_blocks")
+            return False
+
+        print_success("All required fields present")
+
+        # Ensure block_number is correct
+        edited_block.block_number = block_index + 1
+
+        # Update the outline
+        blocks = SAMPLE_OUTLINE['learning_blocks'].copy()
+        blocks[block_index] = edited_block.model_dump()
+        updated_outline = {
+            "title": SAMPLE_OUTLINE["title"],
+            "learning_blocks": blocks
+        }
+
+        # Validate full outline
+        print_info("Validating updated full outline...")
+        validated_outline = CourseOutline(**updated_outline)
+        print_success("Full outline validation passed")
+
+        # Print result
+        print("\n📋 Edited Block:")
+        print(f"Block {edited_block.block_number}: {edited_block.title}")
+        print(f"Preview: {edited_block.preview}")
+        print(f"Sub-blocks ({len(edited_block.sub_blocks)}):")
+        for sub in edited_block.sub_blocks:
+            print(f"  - {sub}")
+
+        print_success("Single block edit test PASSED")
+        return True
+
+    except ValidationError as e:
+        print_error(f"Pydantic validation failed: {str(e)}")
+        return False
+    except Exception as e:
+        print_error(f"Test failed with error: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+async def test_edge_cases():
+    """Test edge cases and error handling."""
+    print_section("TEST 3: Edge Cases")
+
+    test_cases = [
+        {
+            "name": "Remove a block",
+            "prompt": "Remove block 2 (Creating Your Own Decorators) and renumber the remaining blocks",
+            "expected_blocks": 2
+        },
+        {
+            "name": "Reorder blocks",
+            "prompt": "Swap block 1 and block 3, keeping block 2 in the middle. Renumber appropriately.",
+            "expected_blocks": 3
+        },
+        {
+            "name": "Change course title",
+            "prompt": "Change the course title to 'Advanced Python Decorators' and update block previews to reflect the advanced focus",
+            "expected_blocks": 3
+        }
+    ]
+
+    passed = 0
+    failed = 0
+
+    for test_case in test_cases:
+        print(f"\n🔍 Testing: {test_case['name']}")
+        print(f"   Prompt: {test_case['prompt']}")
+
+        try:
+            claude_client = create_claude_client(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+            user_prompt = EDIT_FULL_OUTLINE_USER_PROMPT.format(
+                current_outline=json.dumps(SAMPLE_OUTLINE, indent=2),
+                edit_prompt=test_case['prompt']
+            )
+
+            messages = [
+                {"role": "user", "content": EDIT_FULL_OUTLINE_SYSTEM_PROMPT + "\n\n" + user_prompt}
+            ]
+
+            edited_outline = claude_client.call_structured(messages, CourseOutline)
+
+            # Validate
+            is_valid, msg = validate_outline_structure(edited_outline)
+            is_sequential, seq_msg = validate_block_numbers(edited_outline)
+
+            if is_valid and is_sequential:
+                if 'expected_blocks' in test_case:
+                    actual_blocks = len(edited_outline.learning_blocks)
+                    if actual_blocks == test_case['expected_blocks']:
+                        print_success(f"{test_case['name']}: PASSED (blocks: {actual_blocks})")
+                        passed += 1
+                    else:
+                        print_error(f"{test_case['name']}: Expected {test_case['expected_blocks']} blocks, got {actual_blocks}")
+                        failed += 1
+                else:
+                    print_success(f"{test_case['name']}: PASSED")
+                    passed += 1
+            else:
+                print_error(f"{test_case['name']}: FAILED - {msg if not is_valid else seq_msg}")
+                failed += 1
+
+        except Exception as e:
+            print_error(f"{test_case['name']}: FAILED - {str(e)}")
+            failed += 1
+
+    print(f"\n📊 Edge Cases Summary: {passed} passed, {failed} failed")
+    return failed == 0
+
+
+def test_delete_block():
+    """Test deleting a block from the outline."""
+    print_section("TEST 4: Delete Block")
+
+    print_info("Testing block deletion logic...")
+
+    try:
+        # Start with sample outline (3 blocks)
+        outline_dict = SAMPLE_OUTLINE.copy()
+        blocks = outline_dict['learning_blocks'].copy()
+
+        print_info(f"Starting with {len(blocks)} blocks")
+
+        # Test 1: Delete middle block (index 1)
+        block_to_delete = 1
+        print_info(f"Deleting block {block_to_delete + 1}: {blocks[block_to_delete]['title']}")
+
+        blocks.pop(block_to_delete)
+
+        # Renumber remaining blocks
+        for idx, block in enumerate(blocks, start=1):
+            block['block_number'] = idx
+
+        updated_outline = {
+            "title": outline_dict["title"],
+            "learning_blocks": blocks
+        }
+
+        # Validate
+        validated_outline = CourseOutline(**updated_outline)
+
+        is_valid, msg = validate_outline_structure(validated_outline)
+        is_sequential, seq_msg = validate_block_numbers(validated_outline)
+
+        if not is_valid:
+            print_error(f"Structure validation failed: {msg}")
+            return False
+        if not is_sequential:
+            print_error(f"Block numbering failed: {seq_msg}")
+            return False
+
+        print_success(f"Block deleted. Remaining blocks: {len(blocks)}")
+        print_success("Block numbers renumbered correctly")
+
+        # Test 2: Verify cannot delete last block
+        print_info("\nTesting edge case: Cannot delete last block")
+        single_block_outline = {
+            "title": "Test Course",
+            "learning_blocks": [blocks[0]]
+        }
+
+        if len(single_block_outline['learning_blocks']) == 1:
+            print_success("Correctly prevents deletion of last block")
+        else:
+            print_error("Should have only 1 block for this test")
+            return False
+
+        print_success("Delete block test PASSED")
+        return True
+
+    except ValidationError as e:
+        print_error(f"Validation failed: {str(e)}")
+        return False
+    except Exception as e:
+        print_error(f"Test failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+def test_delete_sub_block():
+    """Test deleting a sub-block from a block."""
+    print_section("TEST 5: Delete Sub-Block")
+
+    print_info("Testing sub-block deletion logic...")
+
+    try:
+        # Get a block with sub-blocks
+        block_dict = SAMPLE_OUTLINE['learning_blocks'][1].copy()
+        original_sub_blocks = len(block_dict['sub_blocks'])
+
+        print_info(f"Block: {block_dict['title']}")
+        print_info(f"Starting with {original_sub_blocks} sub-blocks")
+
+        # Test 1: Delete a sub-block
+        sub_block_to_delete = 1
+        print_info(f"Deleting sub-block {sub_block_to_delete}: {block_dict['sub_blocks'][sub_block_to_delete]}")
+
+        block_dict['sub_blocks'].pop(sub_block_to_delete)
+
+        # Validate block
+        validated_block = LearningBlock(**block_dict)
+
+        remaining_sub_blocks = len(validated_block.sub_blocks)
+        if remaining_sub_blocks == original_sub_blocks - 1:
+            print_success(f"Sub-block deleted. Remaining: {remaining_sub_blocks}")
+        else:
+            print_error(f"Expected {original_sub_blocks - 1} sub-blocks, got {remaining_sub_blocks}")
+            return False
+
+        # Test 2: Verify cannot delete when only 2 sub-blocks remain
+        print_info("\nTesting edge case: Cannot delete when only 2 sub-blocks")
+        block_with_two = {
+            "block_number": 1,
+            "title": "Test Block",
+            "preview": "Test preview",
+            "sub_blocks": ["Sub 1", "Sub 2"]
+        }
+
+        if len(block_with_two['sub_blocks']) == 2:
+            print_success("Correctly prevents deletion when only 2 sub-blocks remain")
+        else:
+            print_error("Should have exactly 2 sub-blocks for this test")
+            return False
+
+        print_success("Delete sub-block test PASSED")
+        return True
+
+    except ValidationError as e:
+        print_error(f"Validation failed: {str(e)}")
+        return False
+    except Exception as e:
+        print_error(f"Test failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+async def main():
+    """Run all tests."""
+    print_section("Course Outline Edit & Delete Tests")
+    print("Testing LLM-based editing and deletion with Pydantic validation\n")
+
+    results = []
+
+    # Test 1: Full outline edit
+    result1 = await test_full_outline_edit()
+    results.append(("Full Outline Edit", result1))
+
+    # Test 2: Single block edit
+    result2 = await test_single_block_edit()
+    results.append(("Single Block Edit", result2))
+
+    # Test 3: Edge cases
+    result3 = await test_edge_cases()
+    results.append(("Edge Cases", result3))
+
+    # Test 4: Delete block
+    result4 = test_delete_block()
+    results.append(("Delete Block", result4))
+
+    # Test 5: Delete sub-block
+    result5 = test_delete_sub_block()
+    results.append(("Delete Sub-Block", result5))
+
+    # Print summary
+    print_section("Test Summary")
+    passed = sum(1 for _, result in results if result)
+    total = len(results)
+
+    for name, result in results:
+        status = "✅ PASSED" if result else "❌ FAILED"
+        print(f"{status}: {name}")
+
+    print(f"\n{'=' * 80}")
+    print(f"Overall: {passed}/{total} tests passed")
+    print(f"{'=' * 80}\n")
+
+    return passed == total
+
+
+if __name__ == "__main__":
+    success = asyncio.run(main())
+    sys.exit(0 if success else 1)

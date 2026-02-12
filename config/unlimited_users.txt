@@ -1,0 +1,10 @@
+# Users who can create unlimited courses (one user_id per line)
+# Add user IDs below:
+1
+2
+3
+11
+43
+
+
+

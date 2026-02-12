@@ -1,0 +1,166 @@
+{
+  "topic": "Amazon Customer Service Representative Interview Preparation",
+  "current_user_level": null,
+  "intent": "Crack/Pass Amazon interview for customer service representative position",
+  "is_technical": false,
+  "time_constraint_minutes": 30,
+  "block_topics": [
+    "Amazon Phone Screen Format & What Interviewers Look For",
+    "Handling Difficult Customers: Real Scenarios & STAR Method",
+    "Critical Mistakes to Avoid + Final Tips"
+  ],
+  "research_summary": "",
+  "user_clarifications": [
+    {
+      "question": "Have you already applied or do you have an interview scheduled, and if so, do you know which interview stage you'll be at (initial phone screen, behavioral, problem-solving, etc.)?",
+      "answer": "phone screen"
+    },
+    {
+      "question": "Are there specific areas you're most concerned about - such as handling difficult customers, product knowledge, Amazon leadership principles, or general interview communication?",
+      "answer": "difficult customers"
+    },
+    {
+      "question": "Do you have any previous customer service experience, or is this your first time interviewing for a customer service role?",
+      "answer": "first time"
+    }
+  ]
+}
+{
+  "topic": "CAT 2025 Quantitative Aptitude with focus on previous year question patterns",
+  "current_user_level": null,
+  "intent": "Prepare for CAT 2025 exam by studying quant section with emphasis on last year's question patterns",
+  "is_technical": false,
+  "time_constraint_minutes": 60,
+  "block_topics": [
+    "CAT Arithmetic: Recurring Question Patterns from Last Year",
+    "Number System Tricks - Common Traps & Problem-Solving Shortcuts",
+    "Percentage & Ratio Problems - Pattern Recognition & Conceptual Approach",
+    "Profit-Loss & Interest - Tricky Scenarios from Previous Year",
+    "Time-Work-Speed Problems - Deceptive Pattern Types & Solutions",
+    "Practice: Real CAT Questions with Pattern Analysis & Speed Techniques"
+  ],
+  "research_summary": "",
+  "user_clarifications": [
+    {
+      "question": "Which specific quant topic areas do you find most challenging - Arithmetic, Algebra, Geometry, or Modern Math (Permutations/Probability)?",
+      "answer": "arithmetic"
+    },
+    {
+      "question": "For last year's patterns, are you interested in: (a) understanding recurring question types and tricks, (b) learning efficient solving techniques, or (c) both?",
+      "answer": "both"
+    },
+    {
+      "question": "Do you want to focus on speed/accuracy tricks, or deeper conceptual understanding of tricky patterns?",
+      "answer": "tricky patterns"
+    }
+  ]
+}
+{
+  "topic": "machine learning for model validation",
+  "current_user_level": null,
+  "intent": null,
+  "is_technical": true,
+  "time_constraint_minutes": 30,
+  "block_topics": [
+    "Credit Risk Context: Why Validation Matters (Default Prediction & Business Impact)",
+    "Validation Strategies for Imbalanced Data (Train/Test Splits, Stratification, Cross-Validation)",
+    "Key Metrics for Credit Models (AUC-ROC, KS Statistic, Gini, Precision-Recall for Risk Assessment)"
+  ],
+  "research_summary": "",
+  "user_clarifications": [
+    {
+      "question": "Are you focused on classification, regression, or both types of models?",
+      "answer": "both types of models"
+    },
+    {
+      "question": "Do you want hands-on code examples, or conceptual understanding of validation techniques?",
+      "answer": "conceptual understanding"
+    },
+    {
+      "question": "Are you building this for practitioners who have existing ML knowledge, or should we start from validation basics?",
+      "answer": "existing ML knowledge"
+    }
+  ]
+}
+{
+  "topic": "bicycle riding",
+  "current_user_level": null,
+  "intent": "learn to ride a bicycle",
+  "is_technical": false,
+  "time_constraint_minutes": 60,
+  "block_topics": [
+    "Road Bike Basics: Components, Fit & Safety Gear",
+    "Getting Started: Mounting, Foot Position & Balance Foundation",
+    "Pedaling & Building Momentum: Finding Your Rhythm",
+    "Steering & Directional Control: Smooth Turns",
+    "Braking & Speed Control: Safe Stopping Techniques",
+    "Putting It Together: Coordinated Riding & Confidence Building"
+  ],
+  "research_summary": "",
+  "user_clarifications": [
+    {
+      "question": "Are you a complete beginner with no prior cycling experience, or have you ridden before?",
+      "answer": "beginner"
+    },
+    {
+      "question": "Will you be learning on a regular bike, or do you have specific bike type preferences (e.g., mountain bike, road bike, kids' bike)?",
+      "answer": "road"
+    },
+    {
+      "question": "What's your main goal - just staying balanced and moving forward, or do you want to learn practical skills like braking, turning, and stopping safely?",
+      "answer": "balanced"
+    }
+  ]
+}
+{
+  "topic": "React Hooks",
+  "current_user_level": null,
+  "intent": null,
+  "is_technical": true,
+  "time_constraint_minutes": 30,
+  "block_topics": [
+    "React Hooks Fundamentals - What they are, rules of hooks, and why they matter",
+    "Essential State & Side Effect Hooks - useState, useEffect, and useContext",
+    "Advanced Essential Hooks - useReducer, useRef, and custom hooks intro"
+  ],
+  "research_summary": "",
+  "user_clarifications": [
+    {
+      "question": "Are you new to React or already familiar with class components and basic React concepts?",
+      "answer": "new to react"
+    },
+    {
+      "question": "What's your main goal - learn hooks fundamentals, or dive deeper into advanced patterns like custom hooks and performance optimization?",
+      "answer": "learn hooks fundamentals"
+    }
+  ]
+}
+{
+  "topic": "Tinker Finetuning Framework by Thinking Machines Labs",
+  "current_user_level": null,
+  "intent": "Overview",
+  "is_technical": true,
+  "time_constraint_minutes": 45,
+  "block_topics": [
+    "What is Tinker? Core purpose and context",
+    "Architecture & Infrastructure: How Tinker handles training",
+    "Tinker's API & Key Capabilities (LoRA, primitives, post-training methods)",
+    "Tinker vs Other Frameworks: How it compares and key differentiators",
+    "Tinker for LLM Finetuning: Use cases and workflow overview"
+  ],
+  "research_summary": "\n\n--- Search: Tinker Finetuning Framework Thinking Machines Labs ---\nI'll search for information about the Tinker Finetuning Framework from Thinking Machines Labs.\n## Tinker Finetuning Framework - Thinking Machines Labs\n\n\nTinker is a flexible API for fine-tuning language models\n developed by Thinking Machines Lab, founded by former OpenAI CTO Mira Murati.\n\n### Key Features\n\n\nIt empowers researchers and hackers to experiment with models by giving them control over the algorithms and data while handling the complexity of distributed training.\n \nIt's designed for researchers and developers who want flexibility and full control of their data and algorithms without worrying about infrastructure management.\n\n\n**Core Capabilities:**\n\n- \nTinker lets you fine-tune a range of large and small open-weight models, including large mixture-of-experts models such as Qwen-235B-A22B.\n\n- \nTinker's API gives you low-level primitives like forward_backward and sample, which can be used to express most common post-training methods.\n\n- \nThe service uses a technique known as LoRA, or low-rank adaptation, to customize customers' AI models. The technology reduces the amount of hardware needed for the task and thereby cuts costs.\n\n\n### Infrastructure & Management\n\n\nTinker is a managed service that runs on internal clusters and training infrastructure. It handles scheduling, resource allocation, and failure recovery, allowing you to get small or large runs started immediately, without worrying about managing infrastructure.\n\n\n### Open Source Component\n\n\nThe Tinker Cookbook is an open-source library with modern implementations of post-training methods that run on top of the Tinker API.\n\n\n### Availability & Pricing\n\n\nTinker is currently available in private beta, with a waitlist sign-up open to developers and research teams. During the beta, use of the platform is free. A usage-based pricing model will be introduced in the coming weeks.\n",
+  "user_clarifications": [
+    {
+      "question": "Are you looking to learn how to USE Tinker for your own projects, or understand its ARCHITECTURE and capabilities at a high level?",
+      "answer": "architecture and capabilities at high level"
+    },
+    {
+      "question": "Is there a specific use case or type of model finetuning you're most interested in (e.g., LLMs, image models, specific domains)?",
+      "answer": "LLMs"
+    },
+    {
+      "question": "What's your current familiarity with finetuning and machine learning frameworks?",
+      "answer": "beginner"
+    }
+  ]
+}

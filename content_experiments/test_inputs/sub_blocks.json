@@ -1,0 +1,257 @@
+[
+  {
+    "id": "neuron_basics",
+    "sub_block_title": "What is a Neuron?",
+    "course_context": {
+      "topic": "Neural Networks Fundamentals",
+      "user_level": "beginner",
+      "intent": "understand deep learning basics",
+      "is_technical": true,
+      "user_responses": ["Understand the fundamentals", "Build simple neural networks"],
+      "questions": ["What do you want to learn?", "What will you build?"]
+    },
+    "block_context": {
+      "block_title": "Neural Network Basics",
+      "block_description": "Introduction to fundamental concepts of neural networks"
+    },
+    "notes": "Technical topic - should use mermaid diagrams"
+  },
+  {
+    "id": "tennis_serve",
+    "sub_block_title": "The Perfect Tennis Serve",
+    "course_context": {
+      "topic": "Tennis for Beginners",
+      "user_level": "beginner",
+      "intent": "learn to play tennis recreationally",
+      "is_technical": false,
+      "user_responses": ["Never played before", "Want to play with friends"],
+      "questions": ["What's your experience level?", "What's your goal?"]
+    },
+    "block_context": {
+      "block_title": "Mastering the Serve",
+      "block_description": "Learn the fundamentals of serving in tennis"
+    },
+    "notes": "Non-technical, physical skill - should use photos/diagrams"
+  },
+  {
+    "id": "negotiation_anchoring",
+    "sub_block_title": "The Power of Anchoring",
+    "course_context": {
+      "topic": "Negotiation Skills for Professionals",
+      "user_level": "intermediate",
+      "intent": "improve salary negotiation skills",
+      "is_technical": false,
+      "user_responses": ["Have some experience negotiating", "Preparing for job offer"],
+      "questions": ["What's your experience level?", "What's the context?"]
+    },
+    "block_context": {
+      "block_title": "Psychological Tactics in Negotiation",
+      "block_description": "Understand cognitive biases and how to use them ethically"
+    },
+    "notes": "Non-technical, soft skill - should use scenarios and examples"
+  },
+  {
+    "id": "python_decorators",
+    "sub_block_title": "Understanding Python Decorators",
+    "course_context": {
+      "topic": "Advanced Python Programming",
+      "user_level": "intermediate",
+      "intent": "write more Pythonic code",
+      "is_technical": true,
+      "user_responses": ["Know basic Python", "Want to understand libraries better"],
+      "questions": ["What's your Python experience?", "What will you use this for?"]
+    },
+    "block_context": {
+      "block_title": "Functions as First-Class Objects",
+      "block_description": "Master higher-order functions, closures, and decorators"
+    },
+    "notes": "Technical, intermediate level - should have clear code examples"
+  },
+  {
+    "id": "sourdough_starter",
+    "sub_block_title": "Creating Your Sourdough Starter",
+    "course_context": {
+      "topic": "Artisan Bread Baking",
+      "user_level": "beginner",
+      "intent": "bake bread at home",
+      "is_technical": false,
+      "user_responses": ["Never baked bread", "Want to make sourdough"],
+      "questions": ["Any baking experience?", "What type of bread?"]
+    },
+    "block_context": {
+      "block_title": "The Foundation: Your Starter",
+      "block_description": "Create and maintain a healthy sourdough starter"
+    },
+    "notes": "Non-technical, practical skill - step-by-step with timing"
+  },
+  {
+    "id": "kubernetes_pods",
+    "sub_block_title": "Understanding Kubernetes Pods",
+    "course_context": {
+      "topic": "Kubernetes for DevOps Engineers",
+      "user_level": "intermediate",
+      "intent": "deploy applications to Kubernetes",
+      "is_technical": true,
+      "user_responses": ["Know Docker basics", "Need to manage production clusters"],
+      "questions": ["Docker experience?", "What's your deployment context?"]
+    },
+    "block_context": {
+      "block_title": "Core Kubernetes Concepts",
+      "block_description": "Master the fundamental building blocks of Kubernetes"
+    },
+    "notes": "Technical, infrastructure - should use mermaid for architecture"
+  },
+  {
+    "id": "meditation_breathing",
+    "sub_block_title": "Breath Awareness Meditation",
+    "course_context": {
+      "topic": "Mindfulness and Meditation",
+      "user_level": "beginner",
+      "intent": "reduce stress and improve focus",
+      "is_technical": false,
+      "user_responses": ["No meditation experience", "Stressed at work"],
+      "questions": ["Any experience?", "What do you hope to achieve?"]
+    },
+    "block_context": {
+      "block_title": "Getting Started with Meditation",
+      "block_description": "Learn foundational meditation techniques"
+    },
+    "notes": "Non-technical, wellness - should be calming, step-by-step"
+  },
+  {
+    "id": "sql_joins",
+    "sub_block_title": "Mastering SQL Joins",
+    "course_context": {
+      "topic": "SQL for Data Analysis",
+      "user_level": "beginner",
+      "intent": "query databases for business insights",
+      "is_technical": true,
+      "user_responses": ["Know basic SELECT queries", "Work with business data"],
+      "questions": ["SQL experience?", "What data do you work with?"]
+    },
+    "block_context": {
+      "block_title": "Combining Data from Multiple Tables",
+      "block_description": "Learn to join tables effectively"
+    },
+    "notes": "Technical, data - should use mermaid for diagrams and SQL examples"
+  },
+  {
+    "id": "photography_composition",
+    "sub_block_title": "The Rule of Thirds",
+    "course_context": {
+      "topic": "Photography Fundamentals",
+      "user_level": "beginner",
+      "intent": "take better photos with smartphone",
+      "is_technical": false,
+      "user_responses": ["Use phone camera only", "Want Instagram-worthy photos"],
+      "questions": ["What camera do you use?", "What's your goal?"]
+    },
+    "block_context": {
+      "block_title": "Composition Techniques",
+      "block_description": "Learn to frame your shots for maximum impact"
+    },
+    "notes": "Non-technical, visual art - should use photo examples"
+  },
+  {
+    "id": "react_hooks",
+    "sub_block_title": "useState and useEffect Explained",
+    "course_context": {
+      "topic": "Modern React Development",
+      "user_level": "intermediate",
+      "intent": "build production React applications",
+      "is_technical": true,
+      "user_responses": ["Know JavaScript well", "Building a SaaS product"],
+      "questions": ["JavaScript experience?", "What are you building?"]
+    },
+    "block_context": {
+      "block_title": "React Hooks Deep Dive",
+      "block_description": "Master the most common hooks and their patterns"
+    },
+    "notes": "Technical, frontend - should have interactive code examples"
+  },
+  {
+    "id": "public_speaking_nervousness",
+    "sub_block_title": "Managing Pre-Speech Anxiety",
+    "course_context": {
+      "topic": "Public Speaking Confidence",
+      "user_level": "beginner",
+      "intent": "present at work without fear",
+      "is_technical": false,
+      "user_responses": ["Terrified of public speaking", "Have to present quarterly"],
+      "questions": ["How do you feel about speaking?", "How often do you present?"]
+    },
+    "block_context": {
+      "block_title": "Conquering Stage Fright",
+      "block_description": "Practical techniques to manage nervousness"
+    },
+    "notes": "Non-technical, soft skill - should be empathetic and practical"
+  },
+  {
+    "id": "git_branching",
+    "sub_block_title": "Git Branching Strategies",
+    "course_context": {
+      "topic": "Git for Team Collaboration",
+      "user_level": "intermediate",
+      "intent": "collaborate better on code projects",
+      "is_technical": true,
+      "user_responses": ["Use git for personal projects", "Joining a dev team"],
+      "questions": ["Current git experience?", "Team context?"]
+    },
+    "block_context": {
+      "block_title": "Branching and Merging",
+      "block_description": "Learn professional branching workflows"
+    },
+    "notes": "Technical, version control - should use mermaid for git graphs"
+  },
+  {
+    "id": "investing_compound",
+    "sub_block_title": "The Magic of Compound Interest",
+    "course_context": {
+      "topic": "Personal Finance Basics",
+      "user_level": "beginner",
+      "intent": "start investing for retirement",
+      "is_technical": false,
+      "user_responses": ["No investing experience", "Want to retire comfortably"],
+      "questions": ["Investing experience?", "Financial goals?"]
+    },
+    "block_context": {
+      "block_title": "Why Start Investing Early",
+      "block_description": "Understand the power of time in investing"
+    },
+    "notes": "Non-technical, finance - should use charts and examples"
+  },
+  {
+    "id": "llm_prompting",
+    "sub_block_title": "Effective Prompt Engineering",
+    "course_context": {
+      "topic": "Working with Large Language Models",
+      "user_level": "beginner",
+      "intent": "use AI tools effectively at work",
+      "is_technical": true,
+      "user_responses": ["Use ChatGPT occasionally", "Want better results"],
+      "questions": ["Current AI usage?", "What tasks?"]
+    },
+    "block_context": {
+      "block_title": "Prompting Fundamentals",
+      "block_description": "Learn to write prompts that get better results"
+    },
+    "notes": "Technical but accessible - should have before/after prompt examples"
+  },
+  {
+    "id": "yoga_sun_salutation",
+    "sub_block_title": "Sun Salutation Sequence",
+    "course_context": {
+      "topic": "Yoga for Beginners",
+      "user_level": "beginner",
+      "intent": "start a morning yoga practice",
+      "is_technical": false,
+      "user_responses": ["Never done yoga", "Want a morning routine"],
+      "questions": ["Any yoga experience?", "What's your goal?"]
+    },
+    "block_context": {
+      "block_title": "Foundational Yoga Sequences",
+      "block_description": "Learn classic yoga flows you can practice daily"
+    },
+    "notes": "Non-technical, physical - should have pose images and timing"
+  }
+]

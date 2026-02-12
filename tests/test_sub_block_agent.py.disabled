@@ -1,0 +1,316 @@
+"""
+Standalone tests for sub-block agent with visual content generation.
+
+Tests the autonomous agent with realistic sub-block scenarios:
+- Technical topics (neural networks, CNNs)
+- Non-technical topics (tennis, photography)
+- Guardrail enforcement
+- Visual integration quality
+
+Run with: python tests/test_sub_block_agent.py
+"""
+
+import asyncio
+import sys
+import os
+from pathlib import Path
+from datetime import datetime
+
+# Add parent directory to path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from sub_block_agent import generate_sub_block_with_agent
+
+# Create output directory for markdown files
+OUTPUT_DIR = Path(__file__).parent / "sub-block-markdowns"
+OUTPUT_DIR.mkdir(exist_ok=True)
+
+
+async def test_neuron_sub_block():
+    """
+    Test: Neural Networks > Basics > What is a Neuron?
+    
+    Technical topic that should benefit from mermaid diagram.
+    """
+    print("\n" + "=" * 70)
+    print(" " * 15 + "TEST 1: Technical Sub-Block (Neural Networks)")
+    print("=" * 70)
+    
+    result = await generate_sub_block_with_agent(
+        sub_block_title="What is a Neuron?",
+        course_context={
+            "topic": "Neural Networks Fundamentals",
+            "user_level": "beginner",
+            "intent": "understand deep learning basics",
+            "is_technical": True,
+            "user_responses": ["Understand the fundamentals", "Build simple neural networks"],
+            "questions": ["What do you want to learn?", "What will you build?"]
+        },
+        block_context={
+            "block_title": "Neural Network Basics",
+            "block_description": "Introduction to fundamental concepts of neural networks"
+        }
+    )
+    
+    # Save to markdown file
+    filename = OUTPUT_DIR / "01_neural_networks_neuron.md"
+    with open(filename, "w") as f:
+        f.write(f"# Test 1: Neural Networks - What is a Neuron?\n\n")
+        f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        f.write(f"---\n\n")
+        f.write(result["content"])
+        f.write(f"\n\n---\n\n")
+        f.write(f"**Metadata:**\n")
+        f.write(f"- Visual count: {result['visual_count']}/2\n")
+        f.write(f"- Search count: {result['search_count']}/1\n")
+        f.write(f"- Content length: {len(result['content'])} characters\n")
+    
+    print(f"\n✅ Saved to: {filename}")
+    print(f"   Visuals: {result['visual_count']}/2, Searches: {result['search_count']}/1")
+    
+    return result
+
+
+async def test_convolution_sub_block():
+    """
+    Test: Deep Learning > CNNs > How Convolution Works
+    
+    Complex technical concept that should benefit from diagrams.
+    """
+    print("\n" + "=" * 70)
+    print(" " * 15 + "TEST 2: Complex Technical Sub-Block (CNNs)")
+    print("=" * 70)
+    
+    result = await generate_sub_block_with_agent(
+        sub_block_title="How Convolution Works",
+        course_context={
+            "topic": "Convolutional Neural Networks",
+            "user_level": "intermediate",
+            "intent": "build image classification models",
+            "is_technical": True,
+            "user_responses": ["Image classification", "Understanding CNN architecture"],
+            "questions": ["What will you build?", "What do you want to learn?"]
+        },
+        block_context={
+            "block_title": "CNN Architecture",
+            "block_description": "Understanding how convolutional layers work"
+        }
+    )
+    
+    # Save to markdown file
+    filename = OUTPUT_DIR / "02_cnn_convolution.md"
+    with open(filename, "w") as f:
+        f.write(f"# Test 2: CNNs - How Convolution Works\n\n")
+        f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        f.write(f"---\n\n")
+        f.write(result["content"])
+        f.write(f"\n\n---\n\n")
+        f.write(f"**Metadata:**\n")
+        f.write(f"- Visual count: {result['visual_count']}/2\n")
+        f.write(f"- Search count: {result['search_count']}/1\n")
+        f.write(f"- Content length: {len(result['content'])} characters\n")
+    
+    print(f"\n✅ Saved to: {filename}")
+    print(f"   Visuals: {result['visual_count']}/2, Searches: {result['search_count']}/1")
+    
+    return result
+
+
+async def test_tennis_backhand_sub_block():
+    """
+    Test: Tennis > Techniques > Backhand Fundamentals
+    
+    Non-technical topic where visual photo search should be useful.
+    This tests the photo search functionality for real-world scenarios.
+    """
+    print("\n" + "=" * 70)
+    print(" " * 15 + "TEST 3: Non-Technical Sub-Block (Tennis)")
+    print("=" * 70)
+    
+    result = await generate_sub_block_with_agent(
+        sub_block_title="Backhand Fundamentals",
+        course_context={
+            "topic": "Tennis Stroke Techniques",
+            "user_level": "beginner",
+            "intent": "improve tennis game",
+            "is_technical": False,
+            "user_responses": ["Improve strokes", "Learn proper form"],
+            "questions": ["What do you want to improve?", "What's your focus?"]
+        },
+        block_context={
+            "block_title": "Essential Tennis Strokes",
+            "block_description": "Learn the fundamental strokes in tennis"
+        }
+    )
+    
+    # Save to markdown file
+    filename = OUTPUT_DIR / "03_tennis_backhand.md"
+    with open(filename, "w") as f:
+        f.write(f"# Test 3: Tennis - Backhand Fundamentals\n\n")
+        f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        f.write(f"---\n\n")
+        f.write(result["content"])
+        f.write(f"\n\n---\n\n")
+        f.write(f"**Metadata:**\n")
+        f.write(f"- Visual count: {result['visual_count']}/2\n")
+        f.write(f"- Search count: {result['search_count']}/1\n")
+        f.write(f"- Content length: {len(result['content'])} characters\n")
+    
+    print(f"\n✅ Saved to: {filename}")
+    print(f"   Visuals: {result['visual_count']}/2, Searches: {result['search_count']}/1")
+    
+    return result
+
+
+async def test_photography_composition_sub_block():
+    """
+    Test: Photography > Composition > Rule of Thirds
+    
+    Non-technical visual topic that should use photo examples.
+    """
+    print("\n" + "=" * 70)
+    print(" " * 12 + "TEST 4: Non-Technical Visual Topic (Photography)")
+    print("=" * 70)
+    
+    result = await generate_sub_block_with_agent(
+        sub_block_title="Understanding the Rule of Thirds",
+        course_context={
+            "topic": "Photography Composition Techniques",
+            "user_level": "beginner",
+            "intent": "take better photos",
+            "is_technical": False,
+            "user_responses": ["Better composition", "Creative photography"],
+            "questions": ["What do you want to learn?", "What's your goal?"]
+        },
+        block_context={
+            "block_title": "Composition Basics",
+            "block_description": "Learn essential composition techniques"
+        }
+    )
+    
+    # Save to markdown file
+    filename = OUTPUT_DIR / "04_photography_rule_of_thirds.md"
+    with open(filename, "w") as f:
+        f.write(f"# Test 4: Photography - Rule of Thirds\n\n")
+        f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        f.write(f"---\n\n")
+        f.write(result["content"])
+        f.write(f"\n\n---\n\n")
+        f.write(f"**Metadata:**\n")
+        f.write(f"- Visual count: {result['visual_count']}/2\n")
+        f.write(f"- Search count: {result['search_count']}/1\n")
+        f.write(f"- Content length: {len(result['content'])} characters\n")
+    
+    print(f"\n✅ Saved to: {filename}")
+    print(f"   Visuals: {result['visual_count']}/2, Searches: {result['search_count']}/1")
+    
+    return result
+
+
+def analyze_results(results):
+    """Analyze test results for quality and guardrail enforcement."""
+    print("\n" + "=" * 70)
+    print(" " * 25 + "ANALYSIS")
+    print("=" * 70)
+    
+    for i, (name, result) in enumerate(results, 1):
+        print(f"\n{i}. {name}")
+        print("   " + "─" * 65)
+        
+        # Check guardrails
+        if result["visual_count"] <= 2:
+            print(f"   ✓ Visual guardrail enforced: {result['visual_count']}/2")
+        else:
+            print(f"   ✗ Visual guardrail violated: {result['visual_count']}/2")
+        
+        if result["search_count"] <= 1:
+            print(f"   ✓ Search guardrail enforced: {result['search_count']}/1")
+        else:
+            print(f"   ✗ Search guardrail violated: {result['search_count']}/1")
+        
+        # Check content
+        content_len = len(result["content"])
+        if 100 < content_len < 2000:  # Reasonable range
+            print(f"   ✓ Content length reasonable: {content_len} chars")
+        else:
+            print(f"   ⚠ Content length unusual: {content_len} chars")
+        
+        # Check visual types
+        if result["visuals"]:
+            visual_types = [v["type"] for v in result["visuals"]]
+            print(f"   ✓ Visuals used: {', '.join(visual_types)}")
+        else:
+            print(f"   • No visuals used (acceptable)")
+
+
+async def main():
+    """Run all sub-block agent tests."""
+    print("\n" + "=" * 70)
+    print(" " * 18 + "SUB-BLOCK AGENT TEST SUITE")
+    print("=" * 70)
+    print("\nThis will test the autonomous sub-block agent with:")
+    print("  - Technical topics (neural networks, CNNs)")
+    print("  - Non-technical topics (tennis, photography)")
+    print("  - Visual integration and guardrail enforcement")
+    print(f"\n📁 Markdown outputs will be saved to: {OUTPUT_DIR}")
+    print("=" * 70)
+    
+    input("\nPress Enter to start tests...")
+    
+    results = []
+    
+    try:
+        # Test 1: Neural networks (technical, mermaid)
+        result = await test_neuron_sub_block()
+        results.append(("Neural Networks - What is a Neuron", result))
+        
+        input("\nPress Enter to continue to next test...")
+        
+        # Test 2: CNNs (technical, complex diagrams)
+        result = await test_convolution_sub_block()
+        results.append(("CNNs - How Convolution Works", result))
+        
+        input("\nPress Enter to continue to next test...")
+        
+        # Test 3: Tennis backhand (non-technical, photos)
+        result = await test_tennis_backhand_sub_block()
+        results.append(("Tennis - Backhand Fundamentals", result))
+        
+        input("\nPress Enter to continue to next test...")
+        
+        # Test 4: Photography (non-technical, visual examples)
+        result = await test_photography_composition_sub_block()
+        results.append(("Photography - Rule of Thirds", result))
+        
+        # Analyze all results
+        analyze_results(results)
+        
+        # Summary
+        print("\n" + "=" * 70)
+        print(" " * 25 + "SUMMARY")
+        print("=" * 70)
+        print(f"\n✅ All {len(results)} sub-block agent tests completed successfully")
+        print(f"\n📁 Generated markdown files saved to:")
+        print(f"   {OUTPUT_DIR.absolute()}")
+        print("\n📝 Review the .md files to see:")
+        print("   - How content flows with visuals")
+        print("   - Mermaid diagrams (render in Markdown viewer)")
+        print("   - Embedded images from Serper/OpenRouter")
+        print("\nKey observations:")
+        print("  - Agent autonomously decides visual types and placement")
+        print("  - Guardrails enforced (max 1 search, max 2 visuals)")
+        print("  - Content integrates visuals naturally")
+        print("  - Works for both technical and non-technical topics")
+        
+        return 0
+        
+    except Exception as e:
+        print(f"\n✗ Test failed with error: {e}")
+        import traceback
+        traceback.print_exc()
+        return 1
+
+
+if __name__ == "__main__":
+    exit_code = asyncio.run(main())
+    sys.exit(exit_code)
