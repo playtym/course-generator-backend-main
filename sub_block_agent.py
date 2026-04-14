@@ -26,11 +26,13 @@ Trade-offs:
 import asyncio
 import json
 import logging
+import os
 import random
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 
 # Import singleton client
 from utils.clients import get_client
@@ -47,6 +49,141 @@ logger = logging.getLogger(__name__)
 
 # Initialize singleton client
 llm_client = get_client()
+
+
+# ============================================================================
+# INGESTION SECTION SELECTION
+# ============================================================================
+
+class SectionSelectionPayload(BaseModel):
+    """Structured payload for selecting relevant ingestion sections."""
+    section_ids: List[str] = Field(default_factory=list)
+
+
+def _env_int(name: str, default: int) -> int:
+    value = os.getenv(name, str(default))
+    try:
+        return int(value)
+    except ValueError:
+        return default
+
+
+def _tokenize(text: str) -> Set[str]:
+    tokens = re.findall(r"[a-zA-Z0-9]+", text.lower())
+    return {token for token in tokens if len(token) > 2}
+
+
+def _score_section(query_tokens: Set[str], section: Dict[str, Any]) -> int:
+    text = " ".join([
+        section.get("title", ""),
+        section.get("summary", ""),
+        " ".join(section.get("key_points", []))
+    ])
+    return len(query_tokens & _tokenize(text))
+
+
+def _fallback_select_sections(
+    sub_block_title: str,
+    block_context: Dict[str, Any],
+    sections: List[Dict[str, Any]],
+    max_sections: int
+) -> List[str]:
+    query_text = " ".join([
+        sub_block_title,
+        block_context.get("block_title", ""),
+        block_context.get("block_preview", "")
+    ])
+    query_tokens = _tokenize(query_text)
+    scored = [
+        (section, _score_section(query_tokens, section))
+        for section in sections
+    ]
+    scored.sort(key=lambda pair: pair[1], reverse=True)
+    return [
+        section.get("id")
+        for section, _ in scored[:max_sections]
+        if section.get("id")
+    ]
+
+
+async def _select_relevant_section_ids(
+    sub_block_title: str,
+    block_context: Dict[str, Any],
+    sections: List[Dict[str, Any]],
+    model: Optional[str]
+) -> List[str]:
+    if not sections:
+        return []
+
+    max_sections = max(1, _env_int("INGESTION_SUBBLOCK_MAX_SECTIONS", 4))
+    selector_model = os.getenv("INGESTION_SECTION_SELECTOR_MODEL") or model or llm_client.default_model
+
+    lines: List[str] = []
+    for section in sections:
+        section_id = section.get("id")
+        if not section_id:
+            continue
+        title = section.get("title", "Untitled")
+        summary = section.get("summary", "")
+        key_points = section.get("key_points", [])
+        line = f"- ID: {section_id}\n  Title: {title}\n  Summary: {summary}"
+        if key_points:
+            line += f"\n  Key Points: {', '.join(key_points)}"
+        lines.append(line)
+
+    if not lines:
+        return []
+
+    prompt = f"""Select the most relevant ingestion sections for this sub-block.
+
+SUB-BLOCK: {sub_block_title}
+BLOCK TITLE: {block_context.get('block_title', 'Unknown')}
+LEARNING OBJECTIVES: {block_context.get('block_preview', 'Not specified')}
+
+Available sections:
+{chr(10).join(lines)}
+
+Rules:
+- Return up to {max_sections} section IDs.
+- Use only the IDs provided above.
+- If nothing fits, return an empty list.
+
+Return ONLY JSON:
+{{"section_ids": ["id-1", "id-2"]}}
+"""
+    messages = [{"role": "user", "content": prompt}]
+    try:
+        payload = await llm_client.call_structured_async(messages, SectionSelectionPayload, model=selector_model)
+        valid_ids = {section.get("id") for section in sections if section.get("id")}
+        return [section_id for section_id in payload.section_ids if section_id in valid_ids][:max_sections]
+    except Exception:
+        return _fallback_select_sections(sub_block_title, block_context, sections, max_sections)
+
+
+def _format_full_text_sections(
+    sections: List[Dict[str, Any]],
+    selected_ids: List[str]
+) -> str:
+    if not sections or not selected_ids:
+        return "No ingestion section text available."
+
+    selected_set = set(selected_ids)
+    ordered = sorted(
+        [section for section in sections if section.get("id") in selected_set],
+        key=lambda section: section.get("section_order") or 0
+    )
+
+    lines: List[str] = ["SELECTED FULL TEXT SECTIONS:"]
+    for section in ordered:
+        title = section.get("title", "Untitled")
+        page_start = section.get("page_start")
+        page_end = section.get("page_end")
+        page_label = ""
+        if page_start and page_end:
+            page_label = f" (pages {page_start}-{page_end})"
+        lines.append(f"\n[{section.get('id')}] {title}{page_label}")
+        lines.append(section.get("full_text", ""))
+    return "\n".join(lines).strip()
 
 
 # ============================================================================
@@ -301,11 +438,15 @@ async def call_llm(messages: List[Dict], model: str = None) -> Dict:
     """
     Call LLM using singleton OpenRouter client (async wrapper).
     Uses asyncio.to_thread() to avoid blocking the event loop.
+    Times out after 120 seconds to prevent hung requests.
 
     Returns:
         Dict with 'content' and 'tokens'
     """
-    return await asyncio.to_thread(_sync_llm_call, messages, model)
+    return await asyncio.wait_for(
+        asyncio.to_thread(_sync_llm_call, messages, model),
+        timeout=120,
+    )
 
 
 # ============================================================================
@@ -314,11 +455,7 @@ async def call_llm(messages: List[Dict], model: str = None) -> Dict:
 
 async def execute_search(query: str, reason: str, sub_block_title: str) -> str:
     """Execute web search."""
-    print(f"\n{'='*70}")
-    print("TWO-PASS: Executing Web Search")
-    print(f"  Query: {query}")
-    print(f"  Reason: {reason}")
-    print(f"{'='*70}\n")
+    logger.info("Web search: %s (Reason: %s)", query, reason)
     
     logger.info(f"Web search: {query} (Reason: {reason})")
     
@@ -354,12 +491,7 @@ async def execute_visual(visual_request: Dict) -> Dict:
     context = visual_request.get("context", "")
     marker = visual_request.get("placement_marker", "VISUAL")
     
-    print(f"\n{'='*70}")
-    print("TWO-PASS: Generating Visual")
-    print(f"  Type: {visual_type.upper()}")
-    print(f"  Concept: {concept}")
-    print(f"  Marker: {marker}")
-    print(f"{'='*70}\n")
+    logger.info("Generating visual: type=%s, concept=%s, marker=%s", visual_type, concept, marker)
     
     logger.info(f"Generating visual: type={visual_type}, concept={concept}")
     
@@ -432,15 +564,31 @@ async def generate_sub_block_with_agent(
     ]) if questions and user_responses else "No specific clarifications"
     
     is_technical = course_context.get("is_technical", False)
-    
+    ingestion_artifacts = course_context.get("ingestion_artifacts", [])
+    ingestion_sections = course_context.get("ingestion_sections", [])
+    ingestion_artifacts_text = course_context.get("ingestion_artifacts_text")
+    if not ingestion_artifacts_text and ingestion_artifacts:
+        from ingestion_experiments.context_formatter import format_ingestion_artifacts
+        ingestion_artifacts_text = format_ingestion_artifacts(ingestion_artifacts)
+    if not ingestion_artifacts_text:
+        ingestion_artifacts_text = "No ingestion artifacts available."
+    selected_section_ids: List[str] = []
+    ingestion_section_text = "No ingestion section text available."
+    if ingestion_sections:
+        selected_section_ids = await _select_relevant_section_ids(
+            sub_block_title,
+            block_context,
+            ingestion_sections,
+            model
+        )
+        ingestion_section_text = _format_full_text_sections(ingestion_sections, selected_section_ids)
+
     # =========================================================================
     # PASS 1: Generate draft and plan
     # =========================================================================
-    
-    print(f"\n{'#'*70}")
-    print("TWO-PASS ARCHITECTURE: PASS 1 - Planning & Draft")
-    print(f"{'#'*70}\n")
-    
+
+    logger.info("Pass 1: planning & draft for '%s'", sub_block_title)
+
     pass1_user_message = f"""Generate content for this sub-block:
 
 SUB-BLOCK: {sub_block_title}
@@ -458,8 +606,14 @@ BLOCK CONTEXT:
 - Block Title: {block_context.get('block_title', 'Unknown')}
 - Learning Objectives: {block_context.get('block_preview', 'Not specified')}
 
+INGESTION FULL TEXT:
+{ingestion_section_text}
+
+AVAILABLE INGESTION ARTIFACTS:
+{ingestion_artifacts_text}
+
 Generate the complete content draft with visual plan. Output JSON only."""
-    
+
     pass1_messages = [
         {"role": "system", "content": PASS1_SYSTEM_PROMPT},
         {"role": "user", "content": pass1_user_message}
@@ -499,20 +653,13 @@ Generate the complete content draft with visual plan. Output JSON only."""
     search_query = pass1_data.get("search_query")
     search_reason = pass1_data.get("search_reason")
     
-    print("Pass 1 Results:")
-    print(f"  - Draft length: {len(content_draft)} chars")
-    print(f"  - Visuals planned: {len(visual_plan)}")
-    print(f"  - Needs search: {needs_search}")
-    if pass1_data.get("thinking"):
-        print(f"  - Thinking: {pass1_data['thinking'][:100]}...")
+    logger.info("Pass 1 results: draft=%d chars, visuals=%d, search=%s", len(content_draft), len(visual_plan), needs_search)
     
     # =========================================================================
     # Execute tools in parallel
     # =========================================================================
     
-    print(f"\n{'#'*70}")
-    print("TWO-PASS ARCHITECTURE: Tool Execution (Parallel)")
-    print(f"{'#'*70}\n")
+    logger.info("Pass 1.5: executing tools in parallel")
     
     tasks = []
     
@@ -571,9 +718,7 @@ Generate the complete content draft with visual plan. Output JSON only."""
     # PASS 2: Polish and integrate
     # =========================================================================
     
-    print(f"\n{'#'*70}")
-    print("TWO-PASS ARCHITECTURE: PASS 2 - Polish & Integrate")
-    print(f"{'#'*70}\n")
+    logger.info("Pass 2: polish & integrate")
     
     # Build visual integration context
     visual_integration_text = ""
@@ -614,9 +759,7 @@ Return ONLY the final polished markdown content."""
     
     final_content = pass2_response["content"].strip()
     
-    print("Pass 2 Results:")
-    print(f"  - Final content length: {len(final_content)} chars")
-    print(f"  - Total tokens used: {total_tokens}")
+    logger.info("Pass 2 results: content=%d chars, tokens=%d", len(final_content), total_tokens)
     
     # =========================================================================
     # QUALITY VALIDATION
@@ -629,7 +772,7 @@ Return ONLY the final polished markdown content."""
     
     if not validation["passed"]:
         logger.warning(f"Content validation issues for '{sub_block_title}': {validation['issues']}")
-        print(f"⚠️ Quality issues detected: {validation['issues']}")
+
     
     # 2. LLM Judge evaluation (sampling or if validation failed)
     should_evaluate = (
@@ -638,24 +781,21 @@ Return ONLY the final polished markdown content."""
     )
     
     if should_evaluate:
-        print(f"\n{'#'*70}")
-        print("QUALITY EVALUATION: Running LLM Judge")
-        print(f"{'#'*70}\n")
+        logger.info("Running LLM quality judge for '%s'", sub_block_title)
         
         quality_scores = await evaluate_with_llm_judge(final_content, sub_block_title, is_technical)
         
         if quality_scores:
             overall_score = quality_scores.get("overall_score", 3.0)
-            print("Quality Scores:")
-            print(f"  - Pedagogical Clarity: {quality_scores.get('pedagogical_clarity', 'N/A')}")
-            print(f"  - Example Quality: {quality_scores.get('example_quality', 'N/A')}")
-            print(f"  - Flow/Coherence: {quality_scores.get('flow_coherence', 'N/A')}")
-            print(f"  - Overall: {overall_score}")
+            logger.info("Quality evaluation completed")  # details logged below
+            logger.info("Quality scores: clarity=%s, examples=%s, flow=%s, overall=%s",
+                quality_scores.get('pedagogical_clarity'), quality_scores.get('example_quality'),
+                quality_scores.get('flow_coherence'), overall_score)
             
             # 3. Quality gate - regenerate if below threshold
             if overall_score < QUALITY_THRESHOLD:
                 logger.warning(f"Content below quality threshold ({overall_score} < {QUALITY_THRESHOLD}), regenerating...")
-                print(f"⚠️ Score {overall_score} below threshold {QUALITY_THRESHOLD}, attempting regeneration...")
+                logger.warning("Score %.1f below threshold %.1f, attempting regeneration", overall_score, QUALITY_THRESHOLD)
                 
                 # Build feedback for regeneration
                 feedback = f"""The previous content scored {overall_score}/5.0, which is below our quality threshold.
@@ -682,9 +822,9 @@ Please generate improved content that addresses these issues."""
                     if regen_validation["passed"] or len(regen_content) > len(final_content):
                         final_content = regen_content
                         regenerated = True
-                        print(f"✓ Regeneration successful, new length: {len(final_content)} chars")
+                        logger.info("Regeneration successful, new length: %d chars", len(final_content))
                     else:
-                        print("⚠️ Regeneration did not improve content, keeping original")
+                        logger.warning("Regeneration did not improve content, keeping original")
     
     logger.info(f"Two-pass content generation complete. Length: {len(final_content)}, Visuals: {visual_count}, Searches: {search_count}, Regenerated: {regenerated}")
     

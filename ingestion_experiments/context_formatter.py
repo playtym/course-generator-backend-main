@@ -88,6 +88,65 @@ def format_ingestion_summary(summary: Dict) -> str:
     return "\n".join(lines).strip()
 
 
+def format_ingestion_sections(sections: List[Dict], max_chars_per_section: int = 1500) -> str:
+    """
+    Format DB ingestion sections (from get_latest_ingestion_sections_for_course)
+    into a concise prompt-ready RAG context block.
+
+    Each section includes its LLM-generated summary, key points, and a truncated
+    excerpt of the raw full_text so sub-block agents can ground their writing in
+    the actual uploaded material.
+
+    Args:
+        sections: List of section dicts returned by pg_storage.get_latest_ingestion_sections_for_course
+        max_chars_per_section: Maximum characters to include from full_text per section
+
+    Returns:
+        Formatted string ready to append to an LLM prompt
+    """
+    if not sections:
+        return ""
+
+    lines: List[str] = ["REFERENCE MATERIAL FROM UPLOADED DOCUMENTS:"]
+    lines.append("(Use this as authoritative source material. Ground your explanations in this content.)")
+    lines.append("")
+
+    for section in sections:
+        title = section.get("title", "Untitled")
+        level = section.get("level", 1)
+        page_start = section.get("page_start")
+        page_end = section.get("page_end")
+        summary = section.get("summary", "")
+        key_points = section.get("key_points") or []
+        full_text = section.get("full_text", "") or ""
+
+        # Header with page range
+        page_info = ""
+        if page_start is not None and page_end is not None:
+            page_info = f" (pp. {page_start}–{page_end})"
+        lines.append(f"{'#' * level} {title}{page_info}")
+
+        if summary:
+            lines.append(f"Summary: {summary}")
+
+        if key_points:
+            if isinstance(key_points, list):
+                lines.append("Key points: " + "; ".join(str(p) for p in key_points))
+            else:
+                lines.append(f"Key points: {key_points}")
+
+        if full_text:
+            excerpt = full_text[:max_chars_per_section].strip()
+            if len(full_text) > max_chars_per_section:
+                excerpt += " [...]"
+            lines.append("Excerpt:")
+            lines.append(excerpt)
+
+        lines.append("")
+
+    return "\n".join(lines).strip()
+
+
 def format_ingestion_artifacts(artifacts: List[Dict]) -> str:
     """Format ingestion artifacts into a prompt-friendly list."""
     if not artifacts:

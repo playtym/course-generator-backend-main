@@ -1,15 +1,25 @@
 # app.py - FastAPI application for Course Creator
 
 import asyncio
+import logging
 import os
+import time
 import uuid
 from typing import Any, Dict, List, Optional
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+# Configure structured logging immediately (before any other imports log)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(name)s %(message)s',
+    handlers=[logging.StreamHandler()]
+)
+logger = logging.getLogger(__name__)
 
 # Load environment variables
 load_dotenv()
@@ -60,17 +70,64 @@ from utils.auth import (
 app = FastAPI(
     title="Course Creator API",
     description="API for creating personalized learning courses",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json"
 )
 
-# CORS middleware for frontend integration
+# CORS middleware - restrict to known frontend origins
+_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.getenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
+    ).split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
+    allow_origins=_ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Request-ID tracing middleware
+@app.middleware("http")
+async def add_request_id(request: Request, call_next):
+    request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    start = time.monotonic()
+    response: Response = await call_next(request)
+    duration_ms = int((time.monotonic() - start) * 1000)
+    response.headers["X-Request-ID"] = request_id
+    logger.info(
+        "request completed",
+        extra={"request_id": request_id, "method": request.method,
+               "path": request.url.path, "status": response.status_code,
+               "duration_ms": duration_ms}
+    )
+    return response
+
+
+# Health check endpoints
+@app.get("/healthz", tags=["ops"])
+async def healthz():
+    """Liveness probe — confirms the process is running."""
+    return {"status": "ok"}
+
+
+@app.get("/readyz", tags=["ops"])
+async def readyz():
+    """Readiness probe — confirms DB is reachable."""
+    try:
+        await pg_storage.get_storage_stats()
+        return {"status": "ready"}
+    except Exception as e:
+        logger.error("Readiness check failed: %s", e)
+        raise HTTPException(status_code=503, detail="Database not ready")
+
 
 # Startup event - test database connectivity and start background tasks
 @app.on_event("startup")
@@ -82,13 +139,28 @@ async def startup_event():
     This hook only tests connectivity and starts background tasks.
     """
     try:
-        stats = await pg_storage.get_storage_stats()
-    except Exception:
-        pass
+        await pg_storage.get_storage_stats()
+        logger.info("Database connection OK")
+    except Exception as e:
+        logger.warning("Database connectivity check failed at startup: %s", e)
 
-    # Start background thread cleanup task
+    # Start background cleanup tasks
     from utils.thread_manager import cleanup_abandoned_threads_task
+    from utils.magic_link_rate_limiter import cleanup_old_magic_link_rate_limits
     asyncio.create_task(cleanup_abandoned_threads_task())
+    asyncio.create_task(_periodic_rate_limit_cleanup())
+
+
+async def _periodic_rate_limit_cleanup():
+    """Run magic-link rate-limit cleanup every 6 hours."""
+    from utils.magic_link_rate_limiter import cleanup_old_magic_link_rate_limits
+    while True:
+        try:
+            await cleanup_old_magic_link_rate_limits()
+            logger.info("Magic-link rate-limit records cleaned up")
+        except Exception as e:
+            logger.warning("Rate-limit cleanup error: %s", e)
+        await asyncio.sleep(6 * 3600)
 
 # Pydantic models for API requests/responses
 
@@ -275,7 +347,7 @@ async def verify_email_magic_link(verify_request: MagicLinkVerifyRequest):
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[ERROR] Magic link verification failed: {e}")
+        logger.error("Magic link verification failed: %s", e, exc_info=True)
         raise HTTPException(
             status_code=500,
             detail="Something went wrong during sign in. Please try requesting a new magic link."
@@ -387,10 +459,8 @@ async def get_course_scoping(course_id: str, current_user: User = Depends(get_cu
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /course/{course_id}/scoping] Exception: {str(e)}")
-        print(f"[ERROR] Stack trace:\n{error_trace}")
+        logger.error("Error in endpoint", exc_info=True)
+        logger.error("Error in endpoint", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Failed to fetch scoping data: {str(e)}")
 
 
@@ -492,10 +562,8 @@ async def get_status(course_id: str, current_user: User = Depends(get_current_us
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /status] Exception in get_status: {str(e)}")
-        print(f"[ERROR /status] Stack trace:\n{error_trace}")
+        logger.error("Error in endpoint", exc_info=True)
+        logger.error("Error in endpoint", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error getting status: {str(e)}")
 
 @app.get("/agent-progress/{course_id}")
@@ -653,10 +721,8 @@ async def get_course(course_id: str, current_user: User = Depends(get_current_us
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /course] Exception in get_course: {str(e)}")
-        print(f"[ERROR /course] Stack trace:\n{error_trace}")
+        logger.error("Error in endpoint", exc_info=True)
+        logger.error("Error in endpoint", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error retrieving course: {str(e)}")
 
 
@@ -764,10 +830,7 @@ async def edit_course_outline(
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=f"LLM output validation failed: {str(e)}")
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /course/outline/edit] Exception: {str(e)}")
-        print(f"[ERROR /course/outline/edit] Stack trace:\n{error_trace}")
+        logger.error("Exception in /course/outline/edit: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error editing course outline: {str(e)}")
 
 
@@ -893,10 +956,7 @@ async def edit_block_in_outline(
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=f"LLM output validation failed: {str(e)}")
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /course/outline/block/edit] Exception: {str(e)}")
-        print(f"[ERROR /course/outline/block/edit] Stack trace:\n{error_trace}")
+        logger.error("Exception in /course/outline/block/edit: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error editing block: {str(e)}")
 
 
@@ -999,10 +1059,7 @@ async def delete_block_from_outline(
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=f"Outline validation failed: {str(e)}")
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /course/outline/block/delete] Exception: {str(e)}")
-        print(f"[ERROR /course/outline/block/delete] Stack trace:\n{error_trace}")
+        logger.error("Exception in /course/outline/block/delete: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error deleting block: {str(e)}")
 
 
@@ -1118,10 +1175,7 @@ async def delete_sub_block_from_block(
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=f"Validation failed: {str(e)}")
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /course/outline/block/sub-block/delete] Exception: {str(e)}")
-        print(f"[ERROR /course/outline/block/sub-block/delete] Stack trace:\n{error_trace}")
+        logger.error("Exception in /course/outline/block/sub-block/delete: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error deleting sub-block: {str(e)}")
 
 
@@ -1208,7 +1262,7 @@ async def start_scoping_endpoint(
             raise HTTPException(status_code=403, detail=error_message)
 
         # Create thread with user ownership
-        scoping_thread_id, langgraph_thread_id = create_scoping_thread(current_user.id)
+        scoping_thread_id, langgraph_thread_id = await create_scoping_thread(current_user.id)
 
         # Get ingestion summary if course_id provided
         ingestion_summary_text = None
@@ -1233,7 +1287,7 @@ async def start_scoping_endpoint(
         # Check validation status
         if result.get("status") in ["rejected", "needs_revision"]:
             # Validation failed - cleanup thread and return error
-            cleanup_thread(scoping_thread_id)
+            await cleanup_thread(scoping_thread_id)
             return {
                 "success": False,
                 "status": result["status"],
@@ -1263,10 +1317,7 @@ async def start_scoping_endpoint(
         }
 
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /start-scoping] Exception: {str(e)}")
-        print(f"[ERROR /start-scoping] Stack trace:\n{error_trace}")
+        logger.error("Exception in /start-scoping: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error starting scoping: {str(e)}")
 
 
@@ -1281,14 +1332,14 @@ async def submit_clarification_endpoint(
     """
     try:
         # Verify thread ownership
-        if not verify_thread_ownership(scoping_thread_id, current_user.id):
+        if not await verify_thread_ownership(scoping_thread_id, current_user.id):
             raise HTTPException(status_code=404, detail="Scoping session not found")
 
         # Update activity
-        update_thread_activity(scoping_thread_id)
+        await update_thread_activity(scoping_thread_id)
 
         # Get LangGraph thread ID
-        langgraph_thread_id = get_langgraph_thread_id(scoping_thread_id)
+        langgraph_thread_id = await get_langgraph_thread_id(scoping_thread_id)
         if not langgraph_thread_id:
             raise HTTPException(status_code=404, detail="Scoping session not found")
 
@@ -1317,10 +1368,7 @@ async def submit_clarification_endpoint(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /submit-clarification] Exception: {str(e)}")
-        print(f"[ERROR /submit-clarification] Stack trace:\n{error_trace}")
+        logger.error("Exception in /submit-clarification: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error submitting clarification: {str(e)}")
 
 
@@ -1337,14 +1385,14 @@ async def approve_scope_endpoint(
     """
     try:
         # Verify thread ownership
-        if not verify_thread_ownership(scoping_thread_id, current_user.id):
+        if not await verify_thread_ownership(scoping_thread_id, current_user.id):
             raise HTTPException(status_code=404, detail="Scoping session not found")
 
         # Update activity
-        update_thread_activity(scoping_thread_id)
+        await update_thread_activity(scoping_thread_id)
 
         # Get LangGraph thread ID
-        langgraph_thread_id = get_langgraph_thread_id(scoping_thread_id)
+        langgraph_thread_id = await get_langgraph_thread_id(scoping_thread_id)
         if not langgraph_thread_id:
             raise HTTPException(status_code=404, detail="Scoping session not found")
 
@@ -1358,7 +1406,7 @@ async def approve_scope_endpoint(
         # Check for max rounds reached
         if final_state.get("status") == "max_rounds_reached":
             # Cleanup thread
-            cleanup_thread(scoping_thread_id)
+            await cleanup_thread(scoping_thread_id)
 
             return {
                 "success": False,
@@ -1405,10 +1453,10 @@ async def approve_scope_endpoint(
                 )
 
                 if not success:
-                    print("[WARNING] Failed to save scoping data to database")
+                    logger.warning("Failed to save scoping data to database")
 
                 # Cleanup thread
-                cleanup_thread(scoping_thread_id)
+                await cleanup_thread(scoping_thread_id)
 
                 return {
                     "success": True,
@@ -1438,10 +1486,7 @@ async def approve_scope_endpoint(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /approve-scope] Exception: {str(e)}")
-        print(f"[ERROR /approve-scope] Stack trace:\n{error_trace}")
+        logger.error("Exception in /approve-scope: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error processing scope approval: {str(e)}")
 
 
@@ -1451,9 +1496,11 @@ async def run_course_planning_in_background(course_id: str, scoping_output_dict:
         from course_planning_agent import generate_course_outline
         from scoping_agent import ScopingOutput
 
-        print(f"[BACKGROUND] Starting course planning for course_id={course_id}")
+        logger.info("Starting course planning for course_id=%s", course_id)
 
         # Convert dict to ScopingOutput Pydantic model
+        # Preserve ingestion_summary so the course planning agent can use the
+        # uploaded-PDF context when designing the block structure.
         scoping_output = ScopingOutput(
             topic=scoping_output_dict["topic"],
             current_user_level=scoping_output_dict.get("current_user_level"),
@@ -1462,7 +1509,8 @@ async def run_course_planning_in_background(course_id: str, scoping_output_dict:
             time_constraint_minutes=scoping_output_dict.get("time_constraint_minutes"),
             block_topics=scoping_output_dict["block_topics"],
             research_summary=scoping_output_dict.get("research_summary", ""),
-            user_clarifications=scoping_output_dict.get("user_clarifications", [])
+            user_clarifications=scoping_output_dict.get("user_clarifications", []),
+            ingestion_summary=scoping_output_dict.get("ingestion_summary")
         )
 
         # Run the course planning agent (synchronous, so wrap in asyncio.to_thread)
@@ -1483,14 +1531,12 @@ async def run_course_planning_in_background(course_id: str, scoping_output_dict:
         success = await pg_storage.save_final_course_state(course_id, user_id, final_state)
 
         if success:
-            print(f"[BACKGROUND] Course planning completed and saved for course_id={course_id}")
+            logger.info("Course planning completed and saved for course_id=%s", course_id)
         else:
-            print(f"[WARNING] Failed to save course planning results for course_id={course_id}")
+            logger.warning("Failed to save course planning results for course_id=%s", course_id)
 
     except Exception as e:
-        print(f"[ERROR] Course planning failed for course_id={course_id}: {str(e)}")
-        import traceback
-        traceback.print_exc()
+        logger.error("Course planning failed for course_id=%s: %s", course_id, e, exc_info=True)
 
 
 @app.post("/start-course-planning")
@@ -1513,7 +1559,7 @@ async def start_course_planning_endpoint(
         if not course_id:
             raise HTTPException(status_code=400, detail="course_id missing in scoping_output")
 
-        print(f"[INFO /start-course-planning] Starting for course_id={course_id}, user_id={current_user.id}")
+        logger.info("Starting course planning for course_id=%s, user_id=%s", course_id, current_user.id)
 
         # Start course planning in background
         background_tasks.add_task(
@@ -1533,10 +1579,7 @@ async def start_course_planning_endpoint(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /start-course-planning] Exception: {str(e)}")
-        print(f"[ERROR /start-course-planning] Stack trace:\n{error_trace}")
+        logger.error("Exception in /start-course-planning: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error starting course planning: {str(e)}")
 
 
@@ -1551,11 +1594,11 @@ async def get_scoping_state_endpoint(
     """
     try:
         # Verify thread ownership
-        if not verify_thread_ownership(scoping_thread_id, current_user.id):
+        if not await verify_thread_ownership(scoping_thread_id, current_user.id):
             raise HTTPException(status_code=404, detail="Scoping session not found")
 
         # Get thread metadata
-        metadata = get_thread_metadata(scoping_thread_id)
+        metadata = await get_thread_metadata(scoping_thread_id)
         if not metadata:
             raise HTTPException(status_code=404, detail="Scoping session not found")
 
@@ -1596,7 +1639,7 @@ async def generate_and_save_banner(course_id: str, user_id: int, course_title: s
     try:
         from visual_tools.banner_generator import generate_course_banner
 
-        print(f"[INFO] Starting banner generation for course {course_id}")
+        logger.info("Starting banner generation for course %s", course_id)
 
         # Generate banner (uploads to Cloudinary and returns URL)
         banner_url = await generate_course_banner(
@@ -1608,14 +1651,14 @@ async def generate_and_save_banner(course_id: str, user_id: int, course_title: s
             # Save banner URL to dedicated database column
             success = await pg_storage.save_banner_url(course_id, user_id, banner_url)
             if success:
-                print(f"[INFO] Banner saved for course {course_id}: {banner_url}")
+                logger.info("Operation completed")
             else:
-                print(f"[WARNING] Failed to save banner URL for course {course_id}")
+                logger.warning("Unexpected state in banner generation")
         else:
-            print(f"[WARNING] Banner generation returned no URL for course {course_id}")
+            logger.warning("Unexpected state in banner generation")
 
     except Exception as e:
-        print(f"[ERROR] Banner generation failed (non-fatal): {e}")
+        logger.error("Error in endpoint", exc_info=True)
         import traceback
         traceback.print_exc()
 
@@ -1640,7 +1683,7 @@ async def run_content_generation_in_background(course_id: str, user_id: int):
         course_title = outline_data.get("title", "")
         topic = state.get("topic", "")
         asyncio.create_task(generate_and_save_banner(course_id, user_id, course_title, topic))
-        print(f"[INFO] Banner generation started in background for course {course_id}")
+        logger.info("Operation completed")
 
         # Initialize course content in database - CRITICAL: Pass user_id
         await pg_storage.initialize_course_content(course_id, user_id, outline_data)
@@ -1650,8 +1693,26 @@ async def run_content_generation_in_background(course_id: str, user_id: int):
         if isinstance(outline, dict):
             outline = CourseOutline(**outline)
 
-        # Build course context
+        # Build course context (base fields from final_state)
         course_context = build_course_context_from_state(state)
+
+        # Augment with ingestion sections stored in the DB so every sub-block
+        # agent can use the raw PDF text as RAG context.
+        ingestion_sections = await pg_storage.get_latest_ingestion_sections_for_course(
+            course_id, user_id
+        )
+        if ingestion_sections:
+            from ingestion_experiments.context_formatter import format_ingestion_sections, format_ingestion_artifacts
+            ingestion_summary_data = await pg_storage.get_latest_ingestion_summary_for_course(course_id, user_id)
+            artifacts = ingestion_summary_data.get("artifacts", []) if ingestion_summary_data else []
+            course_context["ingestion_summary"] = format_ingestion_sections(ingestion_sections)
+            course_context["ingestion_sections"] = ingestion_sections
+            course_context["ingestion_artifacts"] = artifacts
+            course_context["ingestion_artifacts_text"] = format_ingestion_artifacts(artifacts)
+            logger.info(
+                "Injected %d ingestion sections into course_context for course_id=%s",
+                len(ingestion_sections), course_id
+            )
 
         # Generate all blocks in parallel (now async)
         result = await generate_all_blocks_parallel(
@@ -2336,10 +2397,7 @@ async def edit_sub_block_content(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /content/edit] Exception: {str(e)}")
-        print(f"[ERROR /content/edit] Stack trace:\n{error_trace}")
+        logger.error("Exception in /content/edit: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error editing content: {str(e)}")
 
 
@@ -2444,10 +2502,7 @@ async def upload_attachment(
     except HTTPException:
         raise
     except Exception as e:
-        import traceback
-        error_trace = traceback.format_exc()
-        print(f"[ERROR /content/upload] Exception: {str(e)}")
-        print(f"[ERROR /content/upload] Stack trace:\n{error_trace}")
+        logger.error("Exception in /content/upload: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error uploading file: {str(e)}")
 
 
@@ -2751,7 +2806,7 @@ Be encouraging but honest. A score of 70+ is passing."""
         
     except Exception as e:
         # Log error but return a graceful response
-        print(f"Activity evaluation error: {e}")
+        logger.error("Activity evaluation error: %s", e, exc_info=True)
         raise HTTPException(
             status_code=500,
             detail="Failed to evaluate response. Please try again."

@@ -144,7 +144,7 @@ USER CLARIFICATIONS:
 {clarifications_text}
 
 SCOPING RESEARCH:
-{scoping.research_summary}
+{scoping.research_summary}{(chr(10) + chr(10) + "UPLOADED MATERIAL SUMMARY (use this as authoritative source for sub-block content):" + chr(10) + scoping.ingestion_summary) if scoping.ingestion_summary else ""}
 
 ---
 

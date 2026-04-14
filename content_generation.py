@@ -456,5 +456,8 @@ def build_course_context_from_state(state: Dict) -> Dict[str, Any]:
         "intent": intent,
         "is_technical": is_technical,
         "user_responses": user_responses,
-        "questions": questions
+        "questions": questions,
+        # ingestion_summary is injected by run_content_generation_in_background
+        # after fetching sections from the DB; default to None so callers don't break.
+        "ingestion_summary": state.get("ingestion_summary"),
     }

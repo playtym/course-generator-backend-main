@@ -866,7 +866,8 @@ def submit_scope_approval(thread_id: str, approved: bool, feedback: Optional[str
             negotiation_history[-1]["approved"] = True
             negotiation_history[-1]["user_feedback"] = feedback if feedback else None
 
-        # Create structured output
+        # Create structured output (carry ingestion_summary forward so downstream
+        # agents — course planning, sub-block generation — can use it as RAG context)
         scoping_output = ScopingOutput(
             topic=extracted_info.topic,
             current_user_level=extracted_info.current_user_level,
@@ -875,7 +876,8 @@ def submit_scope_approval(thread_id: str, approved: bool, feedback: Optional[str
             time_constraint_minutes=time_constraint,
             block_topics=block_topics,
             research_summary=state_values.get("research_notes", "No additional research performed."),
-            user_clarifications=clarifications
+            user_clarifications=clarifications,
+            ingestion_summary=state_values.get("ingestion_summary_text")
         )
 
         # Update state with completion
