@@ -170,6 +170,9 @@ class StartCourseRequest(BaseModel):
 class CreateDraftRequest(BaseModel):
     user_request: Optional[str] = ""
 
+class AddUrlRequest(BaseModel):
+    url: str
+
 class SubmitResponsesRequest(BaseModel):
     responses: List[str]
 
@@ -2657,15 +2660,54 @@ async def upload_ingestion_pdf(
     return {"success": True, "document": document}
 
 
+@app.post("/course/{course_id}/ingestion/{ingestion_session_id}/url")
+async def add_ingestion_url(
+    course_id: str,
+    ingestion_session_id: str,
+    request: AddUrlRequest,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Add a web URL or YouTube link to an ingestion session.
+    The URL will be fetched and extracted during the /process step.
+    """
+    import re as _re
+    from ingestion_experiments.url_extractor import is_youtube_url
+
+    is_owner = await pg_storage.verify_course_ownership(course_id, current_user.id)
+    if not is_owner:
+        raise HTTPException(status_code=403, detail="Only course owners can add ingestion URLs")
+
+    session = await get_ingestion_session(ingestion_session_id, current_user.id)
+    if not session or session["course_id"] != course_id:
+        raise HTTPException(status_code=404, detail="Ingestion session not found")
+
+    url = request.url.strip()
+    if not _re.match(r"^https?://", url, _re.IGNORECASE):
+        raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
+
+    mime_type = "text/youtube" if is_youtube_url(url) else "text/url"
+
+    doc_data = {
+        "ingestion_session_id": ingestion_session_id,
+        "filename": url[:490],
+        "original_filename": url,
+        "storage_path": url,
+        "storage_url": url,
+        "mime_type": mime_type,
+        "size_bytes": 0,
+    }
+    document = await pg_storage.create_ingestion_document(ingestion_session_id, doc_data)
+    return {"success": True, "document": document}
+
+
 @app.get("/course/{course_id}/ingestion/{ingestion_session_id}")
-async def get_ingestion_status(
+async def get_ingestion_session_status(
     course_id: str,
     ingestion_session_id: str,
     current_user: User = Depends(get_current_user)
 ):
-    """
-    Get ingestion session and documents.
-    """
+    """Get ingestion session and documents."""
     session = await get_ingestion_session(ingestion_session_id, current_user.id)
     if not session or session["course_id"] != course_id:
         raise HTTPException(status_code=404, detail="Ingestion session not found")

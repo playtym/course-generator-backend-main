@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 from database import pg_storage
-from ingestion_experiments.extraction_models import ExtractedDocument, ExtractionBundle
+from ingestion_experiments.extraction_models import ExtractedDocument, ExtractedPage, ExtractionBundle
 from ingestion_experiments.models import IngestionArtifact
 from ingestion_experiments.pdf_extractor import extract_pdf
 from ingestion_experiments.section_records import build_section_records
@@ -109,6 +109,55 @@ def _assign_sections_to_artifacts(
             metadata["section_id"] = section_id
             artifact["metadata"] = metadata
             artifact["section_id"] = section_id
+
+
+_URL_MIME_TYPES = {"text/url", "text/youtube"}
+
+# Characters per simulated "page" – keeps chunks manageable for summarisation
+_URL_CHARS_PER_PAGE = 3000
+
+
+def _url_to_extracted_document(doc: Dict) -> ExtractedDocument:
+    """
+    Convert a URL/YouTube ingestion document record into an ExtractedDocument
+    by fetching and chunking its text content into synthetic pages.
+
+    doc must have:
+        id           – UUID string used as doc_id
+        storage_path – the original URL
+        mime_type    – "text/url" or "text/youtube"
+    """
+    from ingestion_experiments.url_extractor import extract_url  # local import to avoid startup cost
+
+    url = doc["storage_path"]
+    _debug_log(f"URL extraction start url={url}")
+    result = extract_url(url)
+    text = result.get("text", "")
+
+    # Split into fixed-size page chunks
+    pages: List[ExtractedPage] = []
+    for i in range(0, max(len(text), 1), _URL_CHARS_PER_PAGE):
+        chunk = text[i: i + _URL_CHARS_PER_PAGE]
+        pages.append(ExtractedPage(
+            page_number=len(pages) + 1,
+            text=chunk,
+            char_count=len(chunk),
+        ))
+
+    if not pages:
+        pages.append(ExtractedPage(page_number=1, text="", char_count=0))
+
+    title = result.get("title") or url
+    # Use a dummy path (no real file) – only text fields are used downstream
+    return ExtractedDocument(
+        doc_id=doc["id"],
+        filename=title[:490],
+        path="",
+        page_count=len(pages),
+        pages=pages,
+        images=[],
+        tables=[],
+    )
 
 
 async def _upload_image_artifact(
@@ -296,17 +345,40 @@ async def process_ingestion_session(
             f"Ingestion start session={ingestion_session_id} docs={len(document_records)}"
         )
         for doc in document_records:
-            filename = doc.get("filename") or doc.get("original_filename") or f"{doc['id']}.pdf"
-            dest = tmp_path / filename
-            download_start = time.monotonic()
-            await asyncio.to_thread(_download_document, doc["storage_url"], dest)
-            download_elapsed = time.monotonic() - download_start
-            _debug_log(
-                "Downloaded "
-                f"doc_id={doc['id']} size_bytes={dest.stat().st_size} "
-                f"duration={download_elapsed:.2f}s"
-            )
-            downloaded_files.append((doc, dest))
+            mime_type = doc.get("mime_type", "application/pdf")
+
+            if mime_type in _URL_MIME_TYPES:
+                # ── URL / YouTube document ──────────────────────────────────
+                _debug_log(f"URL doc id={doc['id']} mime={mime_type}")
+                try:
+                    extracted = await asyncio.to_thread(_url_to_extracted_document, doc)
+                except Exception as url_exc:
+                    _debug_log(f"URL extraction failed doc_id={doc['id']} err={url_exc}")
+                    await pg_storage.update_ingestion_document_metadata(
+                        doc["id"], 0, False, False
+                    )
+                    continue
+
+                extracted_docs.append(extracted)
+                await pg_storage.update_ingestion_document_metadata(
+                    doc["id"],
+                    extracted.page_count,
+                    any(p.char_count > 0 for p in extracted.pages),
+                    False,  # no TOC for URL sources
+                )
+            else:
+                # ── PDF document ───────────────────────────────────────────
+                filename = doc.get("filename") or doc.get("original_filename") or f"{doc['id']}.pdf"
+                dest = tmp_path / filename
+                download_start = time.monotonic()
+                await asyncio.to_thread(_download_document, doc["storage_url"], dest)
+                download_elapsed = time.monotonic() - download_start
+                _debug_log(
+                    "Downloaded "
+                    f"doc_id={doc['id']} size_bytes={dest.stat().st_size} "
+                    f"duration={download_elapsed:.2f}s"
+                )
+                downloaded_files.append((doc, dest))
 
         summary_future = asyncio.get_running_loop().create_future()
         asyncio.create_task(
@@ -323,6 +395,7 @@ async def process_ingestion_session(
         _debug_log("Artifact extraction started")
         cleanup_tmp = False
 
+        # Text-extract PDF documents (URL docs are already in extracted_docs)
         for doc, dest in downloaded_files:
             extract_start = time.monotonic()
             extracted = await asyncio.to_thread(
@@ -376,10 +449,14 @@ async def process_ingestion_session(
         _debug_log(f"Saved sections count={len(section_records)}")
 
         for doc in extracted_docs:
-            toc_entries = detect_toc(doc.path, doc.doc_id)
-            if not toc_entries:
-                pages_text = [page.text for page in doc.pages]
-                toc_entries = detect_toc_from_contents(pages_text, doc.doc_id, doc.page_count)
+            # URL-sourced docs have no physical path – skip fitz TOC detection
+            if doc.path:
+                toc_entries = detect_toc(doc.path, doc.doc_id)
+                if not toc_entries:
+                    pages_text = [page.text for page in doc.pages]
+                    toc_entries = detect_toc_from_contents(pages_text, doc.doc_id, doc.page_count)
+            else:
+                toc_entries = []
             text_extracted = any(page.char_count > 0 for page in doc.pages)
             doc_updates.append((doc.doc_id, doc.page_count, text_extracted, bool(toc_entries)))
 
